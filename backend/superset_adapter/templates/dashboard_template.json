@@ -1,0 +1,8 @@
+{
+  "template_version": "1.0.0",
+  "superset_min_version": "5.0.0",
+  "embedded_superset": true,
+  "global_async_queries": false,
+  "guest_role": "EMLP_EMBEDDED_GUEST",
+  "allow_sql_expression": false
+}

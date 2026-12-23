@@ -1,0 +1,30 @@
+repos:
+  - repo: local
+    hooks:
+      - id: arch-guard
+        name: EMLP-P05 Architecture Freeze Guard
+        entry: python tools/arch_cli.py guard
+        language: system
+        pass_filenames: false
+        always_run: true
+
+      - id: arch-verify
+        name: EMLP-P05 Architecture Boundary & Unicode Verify
+        entry: python tools/arch_cli.py verify
+        language: system
+        pass_filenames: false
+        always_run: true
+
+      - id: gitleaks-staged
+        name: Gitleaks Secret Scan (Staged)
+        entry: gitleaks protect --staged --redact --verbose
+        language: system
+        pass_filenames: false
+        always_run: true
+
+      - id: bandit-sast
+        name: Bandit Python SAST
+        entry: bandit -c pyproject.toml -ll -r backend tools
+        language: system
+        types: [python]
+        pass_filenames: false

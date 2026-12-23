@@ -1,0 +1,44 @@
+{
+  "schema_version": "1.0.0",
+  "dataset_id": "ml_prod_predictions_daily",
+  "row_count": 48250,
+  "output_intent": {
+    "dashboard_layer": "model_prod",
+    "business_goal": "Track daily prediction volume, latency p95, and model drift by segment",
+    "target_kpis": ["prediction_count", "avg_latency_ms", "drift_psi_score"],
+    "time_column": "event_date"
+  },
+  "columns": [
+    {
+      "name": "event_date",
+      "dtype": "date",
+      "null_pct": 0.0,
+      "distinct_count": 90
+    },
+    {
+      "name": "model_segment",
+      "dtype": "string",
+      "null_pct": 0.2,
+      "distinct_count": 6,
+      "is_pii_dropped": false
+    },
+    {
+      "name": "latency_ms",
+      "dtype": "float",
+      "null_pct": 0.0,
+      "distinct_count": 1420,
+      "min": 4.2,
+      "max": 389.5,
+      "mean": 42.7
+    },
+    {
+      "name": "drift_psi_score",
+      "dtype": "float",
+      "null_pct": 0.5,
+      "distinct_count": 310,
+      "min": 0.01,
+      "max": 0.42,
+      "mean": 0.09
+    }
+  ]
+}

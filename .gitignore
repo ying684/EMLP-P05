@@ -1,0 +1,28 @@
+# Python environments & caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Generated agent context packs
+.agent/
+
+# Secrets & local credentials (never commit)
+.env
+.env.*
+*.pem
+*.key
+*secret*
+!contracts/examples/*
+!tests/*
+
+# Node / OS artifacts
+node_modules/
+tools/arch-studio/dist/
+.DS_Store
+Thumbs.db

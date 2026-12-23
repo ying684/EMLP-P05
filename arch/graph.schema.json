@@ -1,0 +1,213 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://emlp-p05.local/arch/graph.schema.json",
+  "title": "EMLP-P05 Architecture SSOT Graph Schema",
+  "description": "Strict schema defining 7 node types and 2 separated edge groups (tree_edges vs dependency_edges) for EMLP-P05 Control Plane.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "project",
+    "nodes",
+    "tree_edges",
+    "dependency_edges"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+    },
+    "project": {
+      "type": "string",
+      "minLength": 1
+    },
+    "nodes": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "type",
+          "title",
+          "summary",
+          "owner",
+          "state",
+          "trust_zone",
+          "data_classification",
+          "code_paths",
+          "security_invariants"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9_]+$"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "output_root",
+              "cluster",
+              "module",
+              "contract",
+              "security_gate",
+              "test_case",
+              "feedback_item"
+            ]
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "summary": {
+            "type": "string",
+            "minLength": 1
+          },
+          "owner": {
+            "type": "string",
+            "enum": ["nhan", "chau", "shared"]
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "DRAFT",
+              "ACTIVE",
+              "FROZEN",
+              "IMMUTABLE_FROZEN",
+              "DEPRECATED"
+            ]
+          },
+          "trust_zone": {
+            "type": "string",
+            "enum": [
+              "EMLP_CLIENT",
+              "EMLP_BACKEND_VERIFIER",
+              "LLM_BOUNDARY_ZERO_PII",
+              "SUPERSET_BI_ZONE",
+              "READONLY_DB_ZONE",
+              "DEV_CONTROL_PLANE"
+            ]
+          },
+          "data_classification": {
+            "type": "string",
+            "enum": [
+              "PUBLIC",
+              "METADATA_ONLY",
+              "RESTRICTED_PII",
+              "CREDENTIALS"
+            ]
+          },
+          "code_paths": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "security_invariants": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "schema_file": {
+            "type": "string",
+            "minLength": 1
+          },
+          "schema_sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "example_file": {
+            "type": "string",
+            "minLength": 1
+          },
+          "gate_signatures": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "test_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^TC[0-9]{2}$"
+            }
+          },
+          "checklist": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["id", "item", "status"],
+              "properties": {
+                "id": { "type": "string", "minLength": 1 },
+                "item": { "type": "string", "minLength": 1 },
+                "status": {
+                  "type": "string",
+                  "enum": ["OPEN", "IN_PROGRESS", "DONE"]
+                }
+              }
+            }
+          }
+        },
+        "if": {
+          "properties": {
+            "type": { "const": "contract" }
+          },
+          "required": ["type"]
+        },
+        "then": {
+          "required": [
+            "schema_file",
+            "schema_sha256",
+            "example_file"
+          ]
+        }
+      }
+    },
+    "tree_edges": {
+      "type": "array",
+      "description": "Strict rooted tree edges for 2D Mindmap only. No cycles; every non-root node has exactly 1 parent.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["from", "to", "type"],
+        "properties": {
+          "from": { "type": "string", "pattern": "^[a-z0-9_]+$" },
+          "to": { "type": "string", "pattern": "^[a-z0-9_]+$" },
+          "type": { "const": "decomposes_into" }
+        }
+      }
+    },
+    "dependency_edges": {
+      "type": "array",
+      "description": "Directed multigraph edges for Dependency Graph, Blast Radius, and boundary verification.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["from", "to", "type"],
+        "properties": {
+          "from": { "type": "string", "pattern": "^[a-z0-9_]+$" },
+          "to": { "type": "string", "pattern": "^[a-z0-9_]+$" },
+          "type": {
+            "type": "string",
+            "enum": [
+              "produces",
+              "consumes",
+              "depends_on",
+              "verifies",
+              "enforces",
+              "blocks"
+            ]
+          },
+          "note": { "type": "string" }
+        }
+      }
+    }
+  }
+}
