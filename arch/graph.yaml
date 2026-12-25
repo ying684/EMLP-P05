@@ -471,7 +471,7 @@ nodes:
   title: Control Plane Core (Immutable Security & Governance)
   summary: Hard-locked governance policies, Antigravity rules/skills, CLI orchestrator, pre-commit, and CI security workflow.
   owner: shared
-  state: ACTIVE
+  state: IMMUTABLE_FROZEN
   trust_zone: DEV_CONTROL_PLANE
   data_classification: PUBLIC
   code_paths:
