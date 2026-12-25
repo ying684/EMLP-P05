@@ -32,7 +32,11 @@ depends_on = ["backend.api.e2e_wiring", "backend.api.state_store", "backend.deci
 
 [[modules]]
 path = "backend.api.wizard_routes"
-depends_on = ["backend.decision_engine.gate1_schema", "backend.decision_engine.layout_mapper", "backend.decision_engine.revalidation_gate", "backend.verifier.intent_schema", "backend.verifier.pii_redactor", "backend.verifier.verify_input"]
+depends_on = ["backend.api.wizard_schemas", "backend.decision_engine.gate1_schema", "backend.decision_engine.layout_mapper", "backend.decision_engine.revalidation_gate", "backend.verifier.intent_schema", "backend.verifier.pii_redactor", "backend.verifier.verify_input"]
+
+[[modules]]
+path = "backend.api.wizard_schemas"
+depends_on = []
 
 [[modules]]
 path = "backend.decision_engine.deterministic_planner"
@@ -40,6 +44,10 @@ depends_on = ["backend.decision_engine.gate1_schema", "backend.decision_engine.l
 
 [[modules]]
 path = "backend.decision_engine.gate1_schema"
+depends_on = ["backend.decision_engine.gate1_validators"]
+
+[[modules]]
+path = "backend.decision_engine.gate1_validators"
 depends_on = []
 
 [[modules]]
@@ -139,6 +147,10 @@ path = "backend.superset_adapter.webhook_sync"
 depends_on = ["backend.superset_adapter.drift_columns", "backend.superset_adapter.position_grid"]
 
 [[modules]]
+path = "backend.verifier.freshness"
+depends_on = ["backend.verifier.pg_metadata"]
+
+[[modules]]
 path = "backend.verifier.intent_schema"
 depends_on = []
 
@@ -160,7 +172,7 @@ depends_on = ["backend.verifier.intent_schema", "backend.verifier.pandera_checks
 
 [[modules]]
 path = "backend.verifier.verify_input"
-depends_on = ["backend.verifier.intent_schema", "backend.verifier.pg_metadata", "backend.verifier.pii_redactor"]
+depends_on = ["backend.verifier.freshness", "backend.verifier.intent_schema", "backend.verifier.pg_metadata", "backend.verifier.pii_redactor"]
 
 [[modules]]
 path = "backend.verifier.vn_pii_patterns"

@@ -65,3 +65,14 @@ def test_wizard_steps_1_to_4_tsx_security_and_ux_contracts() -> None:
     step4 = (REPO_ROOT / "frontend" / "wizard" / "Step4EmbeddedView.tsx").read_text(encoding="utf-8")
     for required in ("@superset-ui/embedded-sdk", "hideTitle: false", "hideChartControls: true", "AbortController", "payload.token"):
         assert required in step4
+
+
+def test_wizard_app_superset_domain_strict_allowlist_and_no_loose_prefix() -> None:
+    wizard_app = (REPO_ROOT / "frontend" / "wizard" / "WizardApp.tsx").read_text(encoding="utf-8")
+    assert "new URL(" in wizard_app
+    assert "import.meta.env.VITE_SUPERSET_ORIGIN" in wizard_app
+    assert "VITE_ALLOWED_SUPERSET_ORIGINS" in wizard_app
+    assert 'protocol === "https:"' in wizard_app
+    assert '"127.0.0.1"' in wizard_app and '"localhost"' in wizard_app
+    assert 'rawDomain.startsWith("https://")' not in wizard_app
+    assert '.startsWith("https://")' not in wizard_app

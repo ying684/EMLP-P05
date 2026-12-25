@@ -1,3 +1,4 @@
+/// <reference types="vite/client" />
 /**
  * EMLP-P05 Closed-Loop 4-Step Embedded Auto Dashboard Wizard Shell.
  */
@@ -37,7 +38,55 @@ function toChartEdits(rawCharts: readonly Record<string, unknown>[]): ChartDraft
   }));
 }
 
+const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost"]);
+
+function parseHttpsUrl(raw: string | undefined): URL | null {
+  const trimmed = (raw ?? "").trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === "https:" && !parsed.username && !parsed.password ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function readInitialEmbedFromUrl(): { readonly published: PublishedDashboardResult | null; readonly supersetDomain: string } {
+  const configuredOrigin = parseHttpsUrl(import.meta.env.VITE_SUPERSET_ORIGIN)?.origin;
+  const locOrigin = globalThis.location?.origin;
+  const defaultSupersetOrigin =
+    configuredOrigin ?? (locOrigin && locOrigin !== "null" ? locOrigin : "https://bi.emlp.example.com");
+  const allowedOrigins = new Set(
+    String(import.meta.env.VITE_ALLOWED_SUPERSET_ORIGINS ?? "")
+      .split(",")
+      .map((item) => parseHttpsUrl(item)?.origin)
+      .filter((origin): origin is string => Boolean(origin)),
+  );
+  const search = typeof globalThis.location?.search === "string" ? globalThis.location.search : "";
+  const params = new URLSearchParams(search);
+  const parsedQuery = parseHttpsUrl(params.get("superset_domain") ?? undefined);
+  const currentHost = (globalThis.location?.hostname ?? "").toLowerCase();
+  const isLoopbackPair =
+    parsedQuery !== null &&
+    LOOPBACK_HOSTS.has(currentHost) &&
+    LOOPBACK_HOSTS.has(parsedQuery.hostname.toLowerCase());
+  const supersetDomain =
+    parsedQuery !== null && (allowedOrigins.has(parsedQuery.origin) || isLoopbackPair)
+      ? parsedQuery.origin
+      : defaultSupersetOrigin;
+  const embedUuid = params.get("embed_uuid")?.trim() ?? "";
+  const rawPk = Number.parseInt(params.get("dataset_pk") ?? "", 10);
+  if (embedUuid.length === 36 && Number.isInteger(rawPk) && rawPk >= 1) {
+    return {
+      supersetDomain,
+      published: { dashboard_pk: 0, embedded_uuid: embedUuid, dataset_pk: rawPk, publish_spec: {} },
+    };
+  }
+  return { supersetDomain, published: null };
+}
+
 export function WizardApp(): ReactElement {
+  const initialEmbed = readInitialEmbedFromUrl();
   const [datasetId, setDatasetId] = useState<CuratedViewId>("v_biz_orders_daily_no_pii");
   const [profile, setProfile] = useState<DataProfileV110 | null>(null);
   const [layer, setLayer] = useState<DashboardLayer>("business_kpis");
@@ -48,7 +97,7 @@ export function WizardApp(): ReactElement {
   const [freshnessWarning, setFreshnessWarning] = useState(false);
   const [gatesReport, setGatesReport] = useState<GatesReportSummary | undefined>(undefined);
   const [charts, setCharts] = useState<readonly ChartDraftEdit[]>([]);
-  const [published, setPublished] = useState<PublishedDashboardResult | null>(null);
+  const [published, setPublished] = useState<PublishedDashboardResult | null>(initialEmbed.published);
 
   return (
     <main style={{ fontFamily: "system-ui, sans-serif", maxWidth: "1080px", margin: "0 auto", padding: "16px" }}>
@@ -103,7 +152,7 @@ export function WizardApp(): ReactElement {
         <Step4EmbeddedContainer
           embeddedUuid={published.embedded_uuid}
           datasetPk={published.dataset_pk}
-          supersetDomain={globalThis.location?.origin ?? "https://bi.emlp.example.com"}
+          supersetDomain={initialEmbed.supersetDomain}
           rlsEnforced={true}
         />
       )}

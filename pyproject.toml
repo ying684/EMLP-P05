@@ -29,6 +29,9 @@ dev = [
     "reportlab==5.2.0",
     "pdfminer.six==20260107",
 ]
+e2e = [
+    "playwright==1.66.1",
+]
 
 [project.scripts]
 arch = "tools.arch_cli:main"
@@ -40,9 +43,10 @@ packages = ["tools", "backend"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
-addopts = "-q -m 'not docker_dev_live'"
+addopts = "-q -m 'not docker_dev_live and not stg_live'"
 markers = [
     "docker_dev_live: Live integration tests requiring Docker PostgreSQL 15+ and Apache Superset 6.1.0 stack",
+    "stg_live: Live E2E TC01-TC10 tests running against local Docker/HTTPS proxy or real STG environment",
 ]
 
 [tool.bandit]

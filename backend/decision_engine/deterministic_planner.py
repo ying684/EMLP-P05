@@ -121,6 +121,25 @@ def build_deterministic_dashboard_spec(data_profile: dict[str, Any]) -> dict[str
         charts.append(bar_chart)
 
     goal_and_kpis = f"{intent.get('business_goal', '')} {' '.join(target_kpis)}".lower()
+    wants_top10_bar = any(k in goal_and_kpis for k in ("top 10", "top-10", "xếp hạng", "xep hang", "biểu đồ cột", "bieu do cot"))
+    if wants_top10_bar and not any(c["viz_type"] == "echarts_timeseries_bar" for c in charts):
+        bar_dim = str(mid_card[0]["name"]) if mid_card else (time_col or (str(low_card[0]["name"]) if low_card else str(safe_cols[0]["name"])))
+        bar_extra: dict[str, Any] = {
+            "chart_id": f"top10_{sanitize_identifier(bar_dim, 'd')}"[:64],
+            "title": f"Top 10 by {bar_dim}",
+            "viz_type": "echarts_timeseries_bar",
+            "metrics": [{"column": metric_col, "aggregate": metric_agg, "label": f"{metric_agg} {metric_col}"}],
+            "dimensions": [bar_dim],
+            "time_range": "No filter",
+            "grid_width": 12,
+            "row_limit": 10,
+            "order_desc": True,
+            "group_others_when_limit_reached": False,
+        }
+        if time_col:
+            bar_extra["time_column"] = time_col
+        charts.append(bar_extra)
+
     ref_high = [
         c for c in high_card
         if c["name"].lower() in goal_and_kpis or any(p in goal_and_kpis for p in c["name"].lower().split("_") if len(p) >= 3)

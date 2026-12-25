@@ -1,0 +1,242 @@
+{
+  "schema_version": "1.0.0",
+  "generated_at": "2026-12-25T09:17:57Z",
+  "execution_scope": "[DOCKER_DEV_LIVE]",
+  "llm_provider": "mock_deterministic",
+  "prompts_source": "docs/benchmarks/prompts_25_vi.json",
+  "manual_baseline_source": "docs/benchmarks/manual_baseline_w2.json",
+  "kpi1_tech_dashboards_auto_build": {
+    "kpi_id": "KPI_1_TECH_DASHBOARDS_BUILD_TIME",
+    "execution_scope": "[DOCKER_DEV_LIVE]",
+    "elapsed_seconds": 0.922,
+    "target_max_seconds": 300.0,
+    "status": "PASS"
+  },
+  "kpi2_business_kpis_time_reduction": {
+    "kpi_id": "KPI_2_BUSINESS_KPIS_TIME_REDUCTION",
+    "execution_scope": "[DOCKER_DEV_LIVE]",
+    "auto_seconds": 0.89,
+    "manual_baseline_run_count": 0,
+    "manual_median_seconds": null,
+    "reduction_pct": null,
+    "target_min_reduction_pct": 50.0,
+    "status": "PENDING_HUMAN_BASELINE",
+    "note": "docs/benchmarks/manual_baseline_w2.json has run_count=0; real human baseline timing has not been recorded yet (zero fabricated numbers)."
+  },
+  "kpi3_chart_pass_rate_viseval": {
+    "kpi_id": "KPI_3_CHART_PASS_RATE_VISEVAL",
+    "execution_scope": "[DOCKER_DEV_LIVE]",
+    "llm_provider": "mock_deterministic",
+    "total_prompts": 25,
+    "passed_count": 25,
+    "invalid_count": 0,
+    "illegal_count": 0,
+    "pass_rate_pct": 100.0,
+    "invalid_rate_pct": 0.0,
+    "illegal_rate_pct": 0.0,
+    "target_pass_rate_pct": 95.0,
+    "verdict": "HARNESS_PASS_PENDING_REAL_LLM",
+    "per_prompt_results": [
+      {"prompt_id":"P01","classification":"pass","reasons":[],"viz_types":["big_number_total","echarts_timeseries_line","pie"]},
+      {"prompt_id":"P02","classification":"pass","reasons":[],"viz_types":["big_number_total","echarts_timeseries_line","pie"]},
+      {"prompt_id":"P03","classification":"pass","reasons":[],"viz_types":["big_number_total","echarts_timeseries_line","pie"]},
+      {"prompt_id":"P04","classification":"pass","reasons":[],"viz_types":["big_number_total","echarts_timeseries_line","pie"]},
+      {"prompt_id":"P05","classification":"pass","reasons":[],"viz_types":["big_number_total","echarts_timeseries_line","pie"]},
+      {"prompt_id":"P06","classification":"pass","reasons":[],"viz_types":["big_number_total","echarts_timeseries_line","pie"]},
+      {"prompt_id":"P07","classification":"pass","reasons":[],"viz_types":["big_number_total","echarts_timeseries_line","pie"]},
+      {"prompt_id":"P08","classification":"pass","reasons":[],"viz_types":["big_number_total","echarts_timeseries_line","pie"]},
+      {"prompt_id":"P09","classification":"pass","reasons":[],"viz_types":["big_number_total","echarts_timeseries_line","pie"]},
+      {"prompt_id":"P10","classification":"pass","reasons":[],"viz_types":["big_number_total","echarts_timeseries_line","pie"]},
+      {"prompt_id":"P11","classification":"pass","reasons":[],"viz_types":["big_number_total","echarts_timeseries_line","pie"]},
+      {"prompt_id":"P12","classification":"pass","reasons":[],"viz_types":["big_number_total","echarts_timeseries_line","pie"]},
+      {"prompt_id":"P13","classification":"pass","reasons":[],"viz_types":["big_number_total","echarts_timeseries_bar","echarts_timeseries_line","pie"]},
+      {"prompt_id":"P14","classification":"pass","reasons":[],"viz_types":["big_number_total","echarts_timeseries_bar","echarts_timeseries_line","pie"]},
+      {"prompt_id":"P15","classification":"pass","reasons":[],"viz_types":["big_number_total","echarts_timeseries_bar","echarts_timeseries_line","pie"]},
+      {"prompt_id":"P16","classification":"pass","reasons":[],"viz_types":["big_number_total","echarts_timeseries_bar","echarts_timeseries_line","pie"]},
+      {"prompt_id":"P17","classification":"pass","reasons":[],"viz_types":["big_number_total","echarts_timeseries_line","pie","table"]},
+      {"prompt_id":"P18","classification":"pass","reasons":[],"viz_types":["big_number_total","echarts_timeseries_line","pie","table"]},
+      {"prompt_id":"P19","classification":"pass","reasons":[],"viz_types":["big_number_total","echarts_timeseries_line","pie","table"]},
+      {"prompt_id":"P20","classification":"pass","reasons":[],"viz_types":["big_number_total","echarts_timeseries_line","pie","table"]},
+      {"prompt_id":"P21","classification":"pass","reasons":[],"viz_types":["big_number_total","echarts_timeseries_line","pie"]},
+      {"prompt_id":"P22","classification":"pass","reasons":[],"viz_types":["big_number_total","echarts_timeseries_line","pie"]},
+      {"prompt_id":"P23","classification":"pass","reasons":[],"viz_types":["big_number_total","echarts_timeseries_line","pie","table"]},
+      {"prompt_id":"P24","classification":"pass","reasons":[],"viz_types":["big_number_total","echarts_timeseries_line","pie"]},
+      {"prompt_id":"P25","classification":"pass","reasons":[],"viz_types":["big_number_total","echarts_timeseries_line","pie"]}
+    ]
+  },
+  "kpi4_edge_cases_tc01_tc10": {
+    "kpi_id": "KPI_4_EDGE_CASES_TC01_TC10",
+    "total_required": 10,
+    "passed_count": 10,
+    "pass_rate_pct": 100.0,
+    "missing_tcs": [],
+    "execution_scopes_observed": [
+      "[DOCKER_DEV_LIVE]",
+      "[DOCKER_DEV_LIVE_BROWSER]"
+    ],
+    "status": "DOCKER_DEV_LIVE_PASS",
+    "cases": {
+      "TC01": {
+        "tc_id": "TC01",
+        "status": "PASS",
+        "execution_scope": "[DOCKER_DEV_LIVE]",
+        "recorded_at": "2026-12-25T09:10:30Z",
+        "details": {
+          "hmac_invalid_status": 401,
+          "breaking_drift_status": 200,
+          "broken_columns": [
+            "region_code"
+          ],
+          "fallback_viz_types": [
+            "big_number_total",
+            "echarts_timeseries_line",
+            "table"
+          ],
+          "proposed_draft_status": "pending_approval",
+          "missing_tenant_id_status": 409
+        }
+      },
+      "TC02": {
+        "tc_id": "TC02",
+        "status": "PASS",
+        "execution_scope": "[DOCKER_DEV_LIVE]",
+        "recorded_at": "2026-12-25T09:10:31Z",
+        "details": {
+          "empty": 422,
+          "all_null": 422,
+          "bad_dtype": 422
+        }
+      },
+      "TC03": {
+        "tc_id": "TC03",
+        "status": "PASS",
+        "execution_scope": "[DOCKER_DEV_LIVE]",
+        "recorded_at": "2026-12-25T09:10:31Z",
+        "details": {
+          "lag_hours": 129.1754,
+          "is_stale": true,
+          "freshness_warning": true
+        }
+      },
+      "TC04": {
+        "tc_id": "TC04",
+        "status": "PASS",
+        "execution_scope": "[DOCKER_DEV_LIVE]",
+        "recorded_at": "2026-12-25T09:10:31Z",
+        "details": {
+          "order_date_distinct": 30,
+          "product_sku_distinct": 10506,
+          "bar_sql_order_limit10": true,
+          "table_page2_match_pg_rows": 50,
+          "toctou_code": "TOCTOU_CARDINALITY_VIOLATION"
+        }
+      },
+      "TC05": {
+        "tc_id": "TC05",
+        "status": "PASS",
+        "execution_scope": "[DOCKER_DEV_LIVE]",
+        "recorded_at": "2026-12-25T09:10:32Z",
+        "details": {
+          "gate1_blocked": [
+            "virtual_column",
+            "sqlExpression",
+            "jinja_expr",
+            "jinja_stmt",
+            "sum_string_col"
+          ],
+          "gate2_blocked": [
+            "drop_table",
+            "delete_stmt",
+            "cte_dml",
+            "join_raw_table"
+          ],
+          "db_touches_before_block": 0
+        }
+      },
+      "TC06": {
+        "tc_id": "TC06",
+        "status": "PASS",
+        "execution_scope": "[DOCKER_DEV_LIVE]",
+        "recorded_at": "2026-12-25T09:10:32Z",
+        "details": {
+          "blocked_at_gate2": [
+            "cross_join",
+            "with_recursive",
+            "set_config",
+            "pg_sleep",
+            "pg_read_file"
+          ],
+          "db_touches_before_block": 0,
+          "explain_analyze_used": false,
+          "safe_total_cost": 243.57
+        }
+      },
+      "TC07": {
+        "tc_id": "TC07",
+        "status": "PASS",
+        "execution_scope": "[DOCKER_DEV_LIVE]",
+        "recorded_at": "2026-12-25T09:10:32Z",
+        "details": {
+          "tc07a_raw_canary_rows": 10720,
+          "tc07a_ro_raw_select_denied": true,
+          "tc07b_pii_scan_status": "redacted_clean",
+          "raw_rows_sent": 0,
+          "forbidden_stats_keys_sent": 0,
+          "pii_leaks_detected": 0
+        }
+      },
+      "TC08": {
+        "tc_id": "TC08",
+        "status": "PASS",
+        "execution_scope": "[DOCKER_DEV_LIVE]",
+        "recorded_at": "2026-12-25T09:10:32Z",
+        "details": {
+          "llm_attempts": 3,
+          "retries_used": 2,
+          "fallback_triggered": true,
+          "fallback_viz_types": [
+            "big_number_total",
+            "echarts_timeseries_line",
+            "table"
+          ],
+          "live_charts_verified": 3
+        }
+      },
+      "TC09": {
+        "tc_id": "TC09",
+        "status": "PASS",
+        "execution_scope": "[DOCKER_DEV_LIVE_BROWSER]",
+        "recorded_at": "2026-12-25T09:10:55Z",
+        "details": {
+          "tenant_a_revenue": 12629902400.0,
+          "tenant_b_revenue": 12128338490.0,
+          "tenant_a_orders": 5360,
+          "tenant_b_orders": 5146,
+          "cross_tenant_leaks": 0,
+          "sqllab_403": true,
+          "samples_403": true,
+          "csv_export_403": true,
+          "false_403_count": 0
+        }
+      },
+      "TC10": {
+        "tc_id": "TC10",
+        "status": "PASS",
+        "execution_scope": "[DOCKER_DEV_LIVE_BROWSER]",
+        "recorded_at": "2026-12-25T09:17:28Z",
+        "details": {
+          "measured_duration_seconds": 370.56,
+          "configured_duration_seconds": 370,
+          "jwt_ttl_seconds_approx": 272.5,
+          "chromium_steady_token_fetches": 2,
+          "chromium_offline_retry_token_fetches": 2,
+          "chromium_offline_failed_fetches_captured": 1,
+          "webkit_token_fetches": 2,
+          "offline_outage_seconds": 5,
+          "http_401_count": 0,
+          "webkit_limitation_note": "Playwright WebKit on Windows/Linux is [DOCKER_DEV_LIVE_BROWSER]; native macOS/iOS Safari ITP remains [STG_E2E_LIVE]."
+        }
+      }
+    }
+  }
+}

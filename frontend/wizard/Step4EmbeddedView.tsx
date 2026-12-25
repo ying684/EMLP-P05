@@ -90,6 +90,12 @@ export async function mountSupersetEmbeddedDashboard(
         hideChartControls: true,
       },
     });
+    const iframe = mountPoint.querySelector("iframe");
+    if (iframe) {
+      iframe.style.width = "100%";
+      iframe.style.minHeight = "640px";
+      iframe.style.border = "0";
+    }
     props.onStatusChange?.("mounted");
     return {
       unmount: () => {

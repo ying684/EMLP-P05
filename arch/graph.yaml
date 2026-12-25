@@ -1363,6 +1363,244 @@ nodes:
   - TC08
   - TC09
   - TC10
+- id: mod_wizard_schemas
+  type: module
+  title: Wizard Steps 1-3 Request Schemas & Structured 422 Helper
+  summary: Pydantic request models (extra=forbid blocking client tenant_id) and structured HTTP 422 response helper for Wizard
+    Steps 1-3 routes.
+  owner: nhan
+  state: ACTIVE
+  trust_zone: EMLP_BACKEND_VERIFIER
+  data_classification: METADATA_ONLY
+  code_paths:
+  - backend/api/wizard_schemas.py
+  security_invariants:
+  - Enforce ConfigDict(extra='forbid') across all Wizard Steps 1-3 request schemas to reject client-supplied tenant_id.
+- id: mod_freshness_sla
+  type: module
+  title: Freshness SLA Block, Allowlisted Curated Views & Contract 1 Validator
+  summary: Computes Contract 1 UTC freshness lag/staleness (TC03), validates metric column dtypes/nulls (TC02), and holds
+    the 4 allowlisted Curated Views.
+  owner: nhan
+  state: ACTIVE
+  trust_zone: EMLP_BACKEND_VERIFIER
+  data_classification: METADATA_ONLY
+  code_paths:
+  - backend/verifier/freshness.py
+  security_invariants:
+  - Allowlist strictly the 4 no-PII Curated Views and validate Contract 1 v1.1.0 schema before LLM handoff.
+- id: mod_gate1_validators
+  type: module
+  title: Gate 1 Schema Validators, Constants & Anti-Jinja/sqlExpression Guard
+  summary: Holds Contract 1/2 Draft 2020-12 validators, GuardrailError, allowlisted views/viz_types, and recursive anti-Jinja
+    and sqlExpression guard.
+  owner: nhan
+  state: ACTIVE
+  trust_zone: LLM_BOUNDARY_ZERO_PII
+  data_classification: METADATA_ONLY
+  code_paths:
+  - backend/decision_engine/gate1_validators.py
+  security_invariants:
+  - Reject sqlExpression/sql_expression keys and Jinja delimiters {{ }}/{% %}/{# #} across any DashboardSpec depth.
+- id: mod_benchmark_prompts_25
+  type: module
+  title: 25 Vietnamese Business KPIs Benchmark Prompts (VisEval Rubric)
+  summary: Standardized 25-prompt Vietnamese Business KPIs benchmark covering KPI, trend, pie<=5, Top-10 bar, >10k SKU table,
+    PII traps (TC07b), and illegal traps.
+  owner: shared
+  state: ACTIVE
+  trust_zone: DEV_CONTROL_PLANE
+  data_classification: PUBLIC
+  code_paths:
+  - docs/benchmarks/prompts_25_vi.json
+  security_invariants:
+  - Use strictly synthetic RFC-2606 @example.com emails and synthetic VN PII canaries for TC07b traps.
+- id: mod_kpi_evaluator
+  type: module
+  title: 4-KPI Honest Evaluator & 2-Part VisEval Classifier
+  summary: Pure offline-testable evaluator implementing VisEval 2-part (invalid vs illegal) scoring, PENDING_HUMAN_BASELINE
+    guard, and honest scope labels.
+  owner: shared
+  state: ACTIVE
+  trust_zone: DEV_CONTROL_PLANE
+  data_classification: METADATA_ONLY
+  code_paths:
+  - scripts/kpi_evaluator.py
+  security_invariants:
+  - Never emit PASS for KPI 2 when manual_baseline_w2.json has run_count==0; never emit KPI3_STG_PASS on mock_deterministic.
+- id: mod_kpi_benchmark_runner
+  type: module
+  title: Live 4-KPI Benchmark Runner -> stg_kpi_report.json
+  summary: Executes KPI 1 tech build timing, KPI 2 E2E Business timing, KPI 3 25-prompt VisEval pipeline, and KPI 4 TC01-TC10
+    aggregation.
+  owner: shared
+  state: ACTIVE
+  trust_zone: SUPERSET_BI_ZONE
+  data_classification: METADATA_ONLY
+  code_paths:
+  - scripts/run_kpi_benchmark.py
+  security_invariants:
+  - Tag every live metric honestly as [DOCKER_DEV_LIVE] or [STG_E2E_LIVE] and clean up temporary Superset assets in finally.
+- id: mod_stg_kpi_report
+  type: module
+  title: Honest Live 4-KPI Benchmark Report Artifact (stg_kpi_report.json)
+  summary: Live measured 4-KPI benchmark report preserving PENDING_HUMAN_BASELINE (KPI 2) and HARNESS_PASS_PENDING_REAL_LLM
+    (KPI 3 mock_deterministic).
+  owner: shared
+  state: ACTIVE
+  trust_zone: DEV_CONTROL_PLANE
+  data_classification: METADATA_ONLY
+  code_paths:
+  - docs/benchmarks/stg_kpi_report.json
+  security_invariants:
+  - Preserve honest execution_scope tags, zero fabricated human baselines, and zero secrets or PII.
+- id: mod_runbook_nhan
+  type: module
+  title: Operational Runbook & 10-Min Demo Script (Nhan - AI, Guardrails & Drift)
+  summary: Vietnamese operational runbook and 10-minute demo script covering Verify Input, 63-province PII redactor, LLM_PROVIDER
+    switching, 5 Gates anti-TOCTOU, and Drift PSI/KS job.
+  owner: nhan
+  state: ACTIVE
+  trust_zone: DEV_CONTROL_PLANE
+  data_classification: PUBLIC
+  code_paths:
+  - docs/runbooks/RUNBOOK_NHAN_AI_GUARDRAILS_DRIFT.md
+  security_invariants:
+  - Preserve exact VisEval (24,73% = 3,29% invalid + 21,44% illegal) and DracoGPT citations with zero real credentials or
+    PII.
+- id: mod_runbook_chau
+  type: module
+  title: Operational Runbook & 10-Min Demo Script (Chau - Superset 6.1.0, PG RLS & Webhook)
+  summary: Vietnamese operational runbook and 10-minute demo script covering Superset 6.1.0 Issues (#41153/#46819/#24136/#27177/#47651/#32966/#29902),
+    PG emlp_ro_bi, RBAC, RLS, Webhook 409, and W2 baseline.
+  owner: chau
+  state: ACTIVE
+  trust_zone: DEV_CONTROL_PLANE
+  data_classification: PUBLIC
+  code_paths:
+  - docs/runbooks/RUNBOOK_CHAU_SUPERSET_PG_RLS_WEBHOOK.md
+  security_invariants:
+  - Never relax Contract 3 HTTPS regex; preserve exact VisEval and DracoGPT citations with zero real credentials or PII.
+- id: tc_stg_harness
+  type: test_case
+  title: 'E2E STG/Local Harness & Evidence Recorder (TC01-TC10)'
+  summary: Runtime config loader supporting local Docker and real STG env vars plus structured .agent/e2e_artifacts/tc_evidence.json
+    recorder.
+  owner: shared
+  state: ACTIVE
+  trust_zone: SUPERSET_BI_ZONE
+  data_classification: METADATA_ONLY
+  code_paths:
+  - tests/e2e_stg/stg_harness.py
+  security_invariants:
+  - Tag local runs strictly as [DOCKER_DEV_LIVE] / [DOCKER_DEV_LIVE_BROWSER] and never write secrets to tc_evidence.json.
+- id: tc_stg_https_proxy
+  type: test_case
+  title: 'Local Ephemeral HTTPS Proxy & Vite Static Host (Contract 3 HTTPS)'
+  summary: Ephemeral self-signed localhost TLS proxy for Superset 6.1.0 and FastAPI+Vite bundle preserving Contract 3 https://
+    allowed_domains.
+  owner: chau
+  state: ACTIVE
+  trust_zone: SUPERSET_BI_ZONE
+  data_classification: METADATA_ONLY
+  code_paths:
+  - tests/e2e_stg/local_https_proxy.py
+  security_invariants:
+  - Generate ephemeral TLS certificates strictly inside OS temp dir and delete in finally; never relax Contract 3 ^https://
+    regex.
+- id: tc_stg_browser_helpers
+  type: test_case
+  title: 'Playwright Browser Context & Embedded iframe Helpers (TC09-TC10)'
+  summary: Launches isolated Playwright browser contexts with server cookie auth, network listeners, and JWT expiry decoding.
+  owner: chau
+  state: ACTIVE
+  trust_zone: EMLP_CLIENT
+  data_classification: METADATA_ONLY
+  code_paths:
+  - tests/e2e_stg/browser_helpers.py
+  security_invariants:
+  - Authenticate exclusively via server-side HttpOnly Secure cookie; never pass tenant_id in browser requests to guest-token
+    API.
+- id: tc_stg_specs
+  type: test_case
+  title: 'Shared E2E DashboardSpecs & Temp View SQL Helpers'
+  summary: Shared valid Contract 2 DashboardSpecs and PostgreSQL temp-view SQL helpers for TC01-TC10 E2E suites.
+  owner: shared
+  state: ACTIVE
+  trust_zone: SUPERSET_BI_ZONE
+  data_classification: METADATA_ONLY
+  code_paths:
+  - tests/e2e_stg/tc_specs.py
+  security_invariants:
+  - Use security_barrier=true on temporary views and keep all DashboardSpecs compliant with Contract 2 v1.1.0.
+- id: tc_stg_e2e_tc01_tc04
+  type: test_case
+  title: 'Live E2E Suite TC01-TC04 (Drift+409, Input 422, Freshness, Cardinality+TOCTOU)'
+  summary: '@pytest.mark.stg_live E2E suite verifying real TC01 ALTER VIEW + 409 lock, TC02 422, TC03 >24h staleness, and
+    TC04 Top-10 bar + SKU Page 2 + TOCTOU 422.'
+  owner: shared
+  state: ACTIVE
+  trust_zone: SUPERSET_BI_ZONE
+  data_classification: METADATA_ONLY
+  code_paths:
+  - tests/e2e_stg/test_stg_tc01_tc04.py
+  security_invariants:
+  - Gated behind @pytest.mark.stg_live and always cleans up temporary views, datasets, dashboards, and state tables in finally.
+  test_ids:
+  - TC01
+  - TC02
+  - TC03
+  - TC04
+- id: tc_stg_e2e_tc05_tc08
+  type: test_case
+  title: 'Live E2E Suite TC05-TC08 (Gate 1/2 SQL/Jinja, Gate 2 Before EXPLAIN, Zero-PII, Fallback)'
+  summary: '@pytest.mark.stg_live E2E suite verifying TC05 Gate 1/2 blocks, TC06 DoS AST before EXPLAIN, TC07a/b Zero-PII
+    redaction, and TC08 3-chart live fallback.'
+  owner: nhan
+  state: ACTIVE
+  trust_zone: LLM_BOUNDARY_ZERO_PII
+  data_classification: METADATA_ONLY
+  code_paths:
+  - tests/e2e_stg/test_stg_tc05_tc08.py
+  security_invariants:
+  - Prove 0 DB touches on Gate 1/2 blocks, explain_analyze_used=False, and 0 outbound PII leaks.
+  test_ids:
+  - TC05
+  - TC06
+  - TC07
+  - TC08
+- id: tc_stg_e2e_tc09_tc10
+  type: test_case
+  title: 'Live Browser E2E Suite TC09-TC10 (Playwright Chromium & WebKit RLS + Refresh)'
+  summary: '@pytest.mark.stg_live Playwright Chromium & WebKit suite proving TC09 dual-tenant RLS + 403 deny + 0 false 403
+    and TC10 >6m refresh + 5s offline retry.'
+  owner: chau
+  state: ACTIVE
+  trust_zone: SUPERSET_BI_ZONE
+  data_classification: METADATA_ONLY
+  code_paths:
+  - tests/e2e_stg/test_stg_tc09_tc10_browser.py
+  security_invariants:
+  - Enable ignore_https_errors=True strictly for local ephemeral TLS and verify 0 cross-tenant leaks and 0 HTTP 401s.
+  test_ids:
+  - TC09
+  - TC10
+- id: tc_phase5_benchmark_runbooks
+  type: test_case
+  title: 'Phase 5 Offline CI Tests: 25-Prompt VisEval, Honest 4-KPIs & 2 Runbooks'
+  summary: Offline CI suite validating prompts_25_vi.json schema, VisEval 2-part classification, PENDING_HUMAN_BASELINE guard,
+    and Nhan/Chau Runbooks.
+  owner: shared
+  state: ACTIVE
+  trust_zone: DEV_CONTROL_PLANE
+  data_classification: PUBLIC
+  code_paths:
+  - tests/test_phase5_benchmark_and_runbooks.py
+  security_invariants:
+  - Assert manual_baseline_w2.json has zero fabricated runs and mock_deterministic never emits KPI3_STG_PASS.
+  test_ids:
+  - TC04
+  - TC07
 tree_edges:
 - from: root_e2e_output
   to: cluster_nhan_verifier_wizard
@@ -1630,6 +1868,57 @@ tree_edges:
   type: decomposes_into
 - from: cluster_nhan_verifier_wizard
   to: mod_e2e_app_wiring
+  type: decomposes_into
+- from: cluster_nhan_verifier_wizard
+  to: mod_wizard_schemas
+  type: decomposes_into
+- from: cluster_nhan_verifier_wizard
+  to: mod_freshness_sla
+  type: decomposes_into
+- from: cluster_nhan_verifier_wizard
+  to: mod_gate1_validators
+  type: decomposes_into
+- from: cluster_governance_control
+  to: mod_benchmark_prompts_25
+  type: decomposes_into
+- from: cluster_governance_control
+  to: mod_kpi_evaluator
+  type: decomposes_into
+- from: cluster_governance_control
+  to: mod_kpi_benchmark_runner
+  type: decomposes_into
+- from: cluster_governance_control
+  to: mod_stg_kpi_report
+  type: decomposes_into
+- from: cluster_governance_control
+  to: mod_runbook_nhan
+  type: decomposes_into
+- from: cluster_governance_control
+  to: mod_runbook_chau
+  type: decomposes_into
+- from: cluster_verification_tests
+  to: tc_stg_harness
+  type: decomposes_into
+- from: cluster_verification_tests
+  to: tc_stg_https_proxy
+  type: decomposes_into
+- from: cluster_verification_tests
+  to: tc_stg_browser_helpers
+  type: decomposes_into
+- from: cluster_verification_tests
+  to: tc_stg_specs
+  type: decomposes_into
+- from: cluster_verification_tests
+  to: tc_stg_e2e_tc01_tc04
+  type: decomposes_into
+- from: cluster_verification_tests
+  to: tc_stg_e2e_tc05_tc08
+  type: decomposes_into
+- from: cluster_verification_tests
+  to: tc_stg_e2e_tc09_tc10
+  type: decomposes_into
+- from: cluster_verification_tests
+  to: tc_phase5_benchmark_runbooks
   type: decomposes_into
 dependency_edges:
 - from: mod_wizard_draft_review
@@ -2490,4 +2779,112 @@ dependency_edges:
   type: verifies
 - from: tc_live_phase4_e2e_tc01
   to: mod_superset_api_client
+  type: verifies
+- from: mod_wizard_api
+  to: mod_wizard_schemas
+  type: depends_on
+- from: gate_zero_pii
+  to: mod_wizard_schemas
+  type: enforces
+- from: tc_phase2_wizard_layout
+  to: mod_wizard_schemas
+  type: verifies
+- from: tc_phase3_wizard_approve
+  to: mod_wizard_schemas
+  type: verifies
+- from: mod_freshness_sla
+  to: mod_pg_metadata_reader
+  type: depends_on
+- from: mod_verify_input
+  to: mod_freshness_sla
+  type: depends_on
+- from: gate_zero_pii
+  to: mod_freshness_sla
+  type: enforces
+- from: tc_phase2_verify_input
+  to: mod_freshness_sla
+  type: verifies
+- from: mod_gate1_schema
+  to: mod_gate1_validators
+  type: depends_on
+- from: gate_sqlglot_ast
+  to: mod_gate1_validators
+  type: enforces
+- from: tc_phase3_guardrails_unit
+  to: mod_gate1_validators
+  type: verifies
+- from: tc_cluster_guardrails_ast
+  to: mod_gate1_validators
+  type: verifies
+- from: mod_kpi_evaluator
+  to: mod_manual_baseline_w2
+  type: depends_on
+- from: mod_kpi_benchmark_runner
+  to: mod_kpi_evaluator
+  type: depends_on
+- from: mod_kpi_benchmark_runner
+  to: mod_benchmark_prompts_25
+  type: consumes
+- from: mod_kpi_benchmark_runner
+  to: mod_manual_baseline_w2
+  type: consumes
+- from: tc_phase5_benchmark_runbooks
+  to: mod_benchmark_prompts_25
+  type: verifies
+- from: tc_phase5_benchmark_runbooks
+  to: mod_kpi_evaluator
+  type: verifies
+- from: tc_phase5_benchmark_runbooks
+  to: mod_kpi_benchmark_runner
+  type: verifies
+- from: mod_kpi_benchmark_runner
+  to: mod_stg_kpi_report
+  type: produces
+- from: tc_phase5_benchmark_runbooks
+  to: mod_stg_kpi_report
+  type: verifies
+- from: tc_phase5_benchmark_runbooks
+  to: mod_runbook_nhan
+  type: verifies
+- from: tc_phase5_benchmark_runbooks
+  to: mod_runbook_chau
+  type: verifies
+- from: tc_phase5_benchmark_runbooks
+  to: mod_deterministic_planner
+  type: verifies
+- from: tc_stg_e2e_tc01_tc04
+  to: mod_webhook_api
+  type: verifies
+- from: tc_stg_e2e_tc01_tc04
+  to: mod_verify_input
+  type: verifies
+- from: tc_stg_e2e_tc01_tc04
+  to: mod_gate4_cardinality
+  type: verifies
+- from: tc_stg_e2e_tc05_tc08
+  to: mod_gate1_schema
+  type: verifies
+- from: tc_stg_e2e_tc05_tc08
+  to: mod_gate2_sqlglot_ast
+  type: verifies
+- from: tc_stg_e2e_tc05_tc08
+  to: mod_gate3_explain
+  type: verifies
+- from: tc_stg_e2e_tc05_tc08
+  to: mod_pii_redactor
+  type: verifies
+- from: tc_stg_e2e_tc05_tc08
+  to: mod_gate5_fallback
+  type: verifies
+- from: tc_stg_e2e_tc09_tc10
+  to: mod_superset_embed_rls
+  type: verifies
+- from: tc_stg_e2e_tc09_tc10
+  to: mod_embed_api
+  type: verifies
+- from: tc_stg_e2e_tc09_tc10
+  to: mod_wizard_step4_embed_ui
+  type: verifies
+- from: tc_stg_e2e_tc09_tc10
+  to: mod_wizard_app_shell
   type: verifies
