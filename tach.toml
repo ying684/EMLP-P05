@@ -3,32 +3,92 @@ exact = true
 source_roots = ["."]
 
 [[modules]]
+path = "backend.api.embed_routes"
+depends_on = ["backend.superset_adapter.client", "backend.superset_adapter.guest_token"]
+
+[[modules]]
 path = "backend.api.wizard_routes"
-depends_on = ["backend.decision_engine.layout_mapper", "backend.verifier.intent_schema", "backend.verifier.pii_redactor", "backend.verifier.verify_input"]
+depends_on = ["backend.decision_engine.gate1_schema", "backend.decision_engine.layout_mapper", "backend.decision_engine.revalidation_gate", "backend.verifier.intent_schema", "backend.verifier.pii_redactor", "backend.verifier.verify_input"]
+
+[[modules]]
+path = "backend.decision_engine.gate1_schema"
+depends_on = []
+
+[[modules]]
+path = "backend.decision_engine.gate2_sqlglot_ast"
+depends_on = ["backend.decision_engine.gate1_schema"]
+
+[[modules]]
+path = "backend.decision_engine.gate3_explain"
+depends_on = ["backend.decision_engine.gate1_schema", "backend.decision_engine.gate2_sqlglot_ast"]
+
+[[modules]]
+path = "backend.decision_engine.gate4_cardinality"
+depends_on = ["backend.decision_engine.gate1_schema", "backend.decision_engine.layout_mapper"]
+
+[[modules]]
+path = "backend.decision_engine.gate5_fallback"
+depends_on = ["backend.decision_engine.gate1_schema"]
 
 [[modules]]
 path = "backend.decision_engine.guardrails"
-depends_on = []
+depends_on = ["backend.decision_engine.gate1_schema", "backend.decision_engine.gate2_sqlglot_ast", "backend.decision_engine.gate3_explain", "backend.decision_engine.gate4_cardinality", "backend.decision_engine.gate5_fallback", "backend.decision_engine.revalidation_gate"]
 
 [[modules]]
 path = "backend.decision_engine.layout_mapper"
 depends_on = ["backend.verifier.intent_schema"]
 
 [[modules]]
-path = "backend.superset_adapter.client"
+path = "backend.decision_engine.revalidation_gate"
+depends_on = ["backend.decision_engine.gate1_schema", "backend.decision_engine.gate2_sqlglot_ast", "backend.decision_engine.gate3_explain", "backend.decision_engine.gate4_cardinality"]
+
+[[modules]]
+path = "backend.jobs.drift_batch_job"
 depends_on = []
+
+[[modules]]
+path = "backend.superset_adapter.chart_builder"
+depends_on = []
+
+[[modules]]
+path = "backend.superset_adapter.client"
+depends_on = ["backend.superset_adapter.chart_builder", "backend.superset_adapter.http_session"]
 
 [[modules]]
 path = "backend.superset_adapter.compiler"
-depends_on = []
+depends_on = ["backend.superset_adapter.chart_builder", "backend.superset_adapter.position_grid", "backend.superset_adapter.publisher"]
 
 [[modules]]
 path = "backend.superset_adapter.guest_token"
-depends_on = ["backend.superset_adapter.compiler"]
+depends_on = ["backend.superset_adapter.chart_builder", "backend.superset_adapter.client", "backend.superset_adapter.publish_spec"]
+
+[[modules]]
+path = "backend.superset_adapter.http_session"
+depends_on = []
+
+[[modules]]
+path = "backend.superset_adapter.position_grid"
+depends_on = []
+
+[[modules]]
+path = "backend.superset_adapter.publish_spec"
+depends_on = ["backend.superset_adapter.position_grid"]
+
+[[modules]]
+path = "backend.superset_adapter.publisher"
+depends_on = ["backend.superset_adapter.chart_builder", "backend.superset_adapter.client", "backend.superset_adapter.position_grid", "backend.superset_adapter.publish_spec"]
+
+[[modules]]
+path = "backend.superset_adapter.templates.feature_store"
+depends_on = ["backend.superset_adapter.client", "backend.superset_adapter.compiler"]
+
+[[modules]]
+path = "backend.superset_adapter.templates.model_prod"
+depends_on = ["backend.superset_adapter.client", "backend.superset_adapter.compiler"]
 
 [[modules]]
 path = "backend.superset_adapter.webhook_sync"
-depends_on = ["backend.superset_adapter.compiler"]
+depends_on = ["backend.superset_adapter.position_grid"]
 
 [[modules]]
 path = "backend.verifier.intent_schema"
@@ -44,7 +104,7 @@ depends_on = []
 
 [[modules]]
 path = "backend.verifier.pii_redactor"
-depends_on = []
+depends_on = ["backend.verifier.vn_pii_patterns"]
 
 [[modules]]
 path = "backend.verifier.profiler"
@@ -53,3 +113,7 @@ depends_on = ["backend.verifier.intent_schema", "backend.verifier.pandera_checks
 [[modules]]
 path = "backend.verifier.verify_input"
 depends_on = ["backend.verifier.intent_schema", "backend.verifier.pg_metadata", "backend.verifier.pii_redactor"]
+
+[[modules]]
+path = "backend.verifier.vn_pii_patterns"
+depends_on = []

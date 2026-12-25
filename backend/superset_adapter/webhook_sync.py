@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from backend.superset_adapter.compiler import (
+from backend.superset_adapter.position_grid import (
     compute_schema_snapshot_hash,
     compute_spec_digest,
 )

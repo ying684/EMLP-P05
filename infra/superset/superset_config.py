@@ -73,6 +73,9 @@ FEATURE_FLAGS: dict[str, bool] = {
 GUEST_ROLE_NAME = "EMLP_EMBEDDED_GUEST"
 GUEST_TOKEN_JWT_EXP_SECONDS = 300
 GUEST_TOKEN_JWT_SECRET = _require_env("GUEST_TOKEN_JWT_SECRET")
+GUEST_TOKEN_JWT_AUDIENCE = (
+    os.environ.get("GUEST_TOKEN_JWT_AUDIENCE", "emlp-p05-superset").strip() or "emlp-p05-superset"
+)
 
 # ---------------------------------------------------------------------------
 # Proxy, Session Cookie, CSRF & Safe Local HTTP vs Production HTTPS Switch

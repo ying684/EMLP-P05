@@ -126,9 +126,7 @@ nodes:
 - id: mod_guardrails_5gates
   type: module
   title: 5-Gate LLM, SQL & Anti-TOCTOU Re-Validation Guardrails Engine
-  summary: Enforces v1.1.0 schema, anti-Jinja ({{ }}, {% %}), SQLGlot AST allowlist, EXPLAIN plan + LIMIT, Gate 4 thresholds
-    (pie<=5, bar<=10 no-others, aggregate paginated table), and post-Step-3 Backend Re-Validation Gate (re-running Gates 1-4
-    anti-TOCTOU).
+  summary: Backward-compatible facade re-exporting Gates 1-5 and Backend Re-Validation Gate modules.
   owner: nhan
   state: ACTIVE
   trust_zone: LLM_BOUNDARY_ZERO_PII
@@ -136,13 +134,7 @@ nodes:
   code_paths:
   - backend/decision_engine/guardrails.py
   security_invariants:
-  - Reject any DashboardSpec containing sqlExpression or Jinja delimiters {{ }}, {% %}, {#
-  - 'Enforce Gate 4 thresholds: pie <= 5, echarts_timeseries_bar row_limit <= 10 with order_desc=true and group_others_when_limit_reached=false
-    (Issue #46819), high-cardinality > 10000 routed to table (query_mode=aggregate, server_pagination=true, server_page_length
-    10..200).'
-  - Run Backend Re-Validation Gate (Gates 1-4) after Step 3 user draft approval before Superset compilation to block TOCTOU
-    tampering.
-  - Allow SELECT-only AST queries against allowlisted tables with mandatory LIMIT <= 10000 on READONLY_DB_ZONE roles.
+  - Re-export Gates 1-5 and Backend Re-Validation Gate without widening access or bypassing checks.
 - id: mod_wizard_draft_review
   type: module
   title: Wizard Step 1 Input & Step 3 Draft Review
@@ -156,9 +148,8 @@ nodes:
   - frontend/wizard/Step1Input.tsx
   - frontend/wizard/Step3DraftReview.tsx
   security_invariants:
-  - Validate all requests and drafts with Zod schemas matching contracts/*.v1.1.0.schema.json (5 allowlisted viz_types only).
-  - Approved Step 3 drafts must always pass Backend Re-Validation Gate (Gates 1-4, anti-TOCTOU) before compilation.
-  - Never transmit tenant_id from client; derive tenant server-side.
+  - Validate drafts against DashboardSpec v1.1.0 (5 viz_types); never send client tenant_id.
+  - Approved Step 3 drafts must pass Backend Re-Validation Gate (Gates 1-4) before compilation.
 - id: mod_superset_compiler
   type: module
   title: Deterministic Superset 6.1.0 Dashboard Compiler
@@ -171,25 +162,19 @@ nodes:
   data_classification: METADATA_ONLY
   code_paths:
   - backend/superset_adapter/compiler.py
-  - backend/superset_adapter/templates/**
   security_invariants:
-  - Only compile 5 allowlisted viz_type values (big_number_total, echarts_timeseries_line, echarts_timeseries_bar, pie, table)
-    and structured SIMPLE {column, aggregate, label} metrics.
-  - Enforce pie row_limit <= 5, bar row_limit <= 10 with order_desc=true and group_others_when_limit_reached=false, and table
-    with query_mode=aggregate and server_pagination=true.
-  - Never pass sqlExpression or raw Jinja templates to Superset.
+  - Compile only 5 allowlisted viz_types and SIMPLE metrics via position_grid, chart_builder, and publisher.
 - id: mod_superset_embed_rls
   type: module
-  title: Superset 6.1.0 Embed Publish Spec, Guest Token & RLS View
-  summary: Emits Contract 3 EmbedPublishSpec v1.1.0 with real SHA-256 hashes, mints short-lived Superset guest tokens (60..300s)
-    with mandatory username/RLS, and renders Step 4 embedded dashboard.
+  title: Superset 6.1.0 Guest Token RLS Service
+  summary: Validates tenant_id/user_id allowlists and mints short-lived Superset 6.1.0 guest tokens (60..300s) with mandatory
+    username and RLS.
   owner: chau
   state: ACTIVE
   trust_zone: SUPERSET_BI_ZONE
   data_classification: CREDENTIALS
   code_paths:
   - backend/superset_adapter/guest_token.py
-  - frontend/wizard/Step4EmbeddedView.tsx
   security_invariants:
   - Always pass non-empty guest_username to avoid empty-username RLS bypass.
   - Restrict guest role to EMLP_EMBEDDED_GUEST (never Gamma) with token_ttl_seconds in 60..300 and non-empty HTTPS allowed_domains.
@@ -291,8 +276,8 @@ nodes:
 - id: mod_superset_api_client
   type: module
   title: Superset 6.1.0 REST API Session & CSRF Client
-  summary: Single requests.Session() client handling JWT login, CSRF token fetch, Referer and X-CSRFToken headers on all write
-    calls, chart creation with params+query_context, and paginated chart data queries.
+  summary: Domain REST client on SupersetSessionBase handling datasets, charts, dashboards, embedded mode, SQL compilation,
+    and guest tokens.
   owner: chau
   state: ACTIVE
   trust_zone: SUPERSET_BI_ZONE
@@ -315,8 +300,7 @@ nodes:
   code_paths:
   - backend/verifier/pii_redactor.py
   security_invariants:
-  - Scan all outbound string values including output_intent.business_goal without mutating JSON structural keys.
-  - Maintain zero false positives on VND revenue, non-province 12-digit numbers, order IDs, timestamps, and PSI/KS metrics.
+  - Scan outbound strings incl. business_goal without mutating JSON keys; zero FP on VND/IDs/PSI.
 - id: mod_pg_metadata_reader
   type: module
   title: Read-Only PG Curated View Metadata Reader (App Timeout)
@@ -342,8 +326,7 @@ nodes:
   code_paths:
   - backend/verifier/verify_input.py
   security_invariants:
-  - Query only allowlisted Curated Views via read-only role emlp_ro_bi with independent application-layer timeout.
-  - Never infer row_count from max(distinct_count); never emit min, max, mean, or sample_values in DataProfile v1.1.0.
+  - Query only allowlisted Curated Views via emlp_ro_bi with app timeout; emit strict 5-key DataProfile v1.1.0.
 - id: mod_layout_mapper
   type: module
   title: Deterministic OutputIntent to Layout Preset Mapper
@@ -359,9 +342,9 @@ nodes:
   - Output only allowlisted layout_preset values matching contracts/dashboard_spec.v1.1.0.schema.json without LLM variance.
 - id: mod_wizard_api
   type: module
-  title: Wizard Steps 1-2 FastAPI Routes (/profile & /intent)
-  summary: FastAPI endpoints POST /api/v1/wizard/profile and POST /api/v1/wizard/intent enforcing server-side tenant resolution,
-    TC02 friendly errors, freshness computation, outbound PII redaction, and deterministic layout mapping.
+  title: Wizard Steps 1-3 FastAPI Routes (/profile, /intent, /approve)
+  summary: FastAPI endpoints /profile, /intent (Contract 1 + PII scan), and /approve (Mandatory Backend Re-Validation Gate
+    anti-TOCTOU).
   owner: nhan
   state: ACTIVE
   trust_zone: EMLP_BACKEND_VERIFIER
@@ -533,7 +516,6 @@ nodes:
   data_classification: METADATA_ONLY
   code_paths:
   - tests/test_tc01_tc03_verifier_pii.py
-  - tests/test_phase2_verifier.py
   security_invariants:
   - Must negatively test min/max/mean/sample_values rejection and outbound PII redaction in business_goal.
   test_ids:
@@ -600,7 +582,8 @@ nodes:
   trust_zone: SUPERSET_BI_ZONE
   data_classification: METADATA_ONLY
   code_paths:
-  - tests/test_docker_dev_live.py
+  - tests/test_live_pg_hardening.py
+  - tests/live_test_utils.py
   security_invariants:
   - Gated behind @pytest.mark.docker_dev_live so CI runs cleanly without Docker while live runs fail hard on any defect.
   test_ids:
@@ -664,6 +647,421 @@ nodes:
   - Locked in IMMUTABLE_FROZEN state; requires --human-override and --reason to unfreeze.
   - Zero invisible Unicode characters (Rules File Backdoor & Trojan Source defense).
   - 'Never bypass hooks with --no-verify or add # gitleaks:allow / bulk # nosec.'
+- id: mod_gate1_schema
+  type: module
+  title: 'Gate 1: Contract 2 Schema, Column/Dtype Semantics & Anti-Jinja'
+  summary: Validates Contract 2 v1.1.0 Draft 2020-12, Contract 1 column existence, numeric SUM/AVG semantics, and blocks sqlExpression
+    & Jinja.
+  owner: nhan
+  state: ACTIVE
+  trust_zone: LLM_BOUNDARY_ZERO_PII
+  data_classification: METADATA_ONLY
+  code_paths:
+  - backend/decision_engine/gate1_schema.py
+  security_invariants:
+  - Validate Contract 2 v1.1.0, 4 Curated Views, numeric SUM/AVG semantics, and anti-Jinja/sqlExpression.
+- id: mod_gate2_sqlglot_ast
+  type: module
+  title: 'Gate 2: Recursive SQLGlot Postgres AST Security Gate'
+  summary: Recursively parses compiled SQL via sqlglot (postgres) enforcing single root SELECT, zero DDL/DML/Lock/CTE mutations,
+    4 Curated Views, strict Function Allowlist & niladic keyword blocking.
+  owner: nhan
+  state: ACTIVE
+  trust_zone: LLM_BOUNDARY_ZERO_PII
+  data_classification: METADATA_ONLY
+  code_paths:
+  - backend/decision_engine/gate2_sqlglot_ast.py
+  security_invariants:
+  - Must execute BEFORE Gate 3 EXPLAIN; permit exactly 1 root exp.Select with zero comments or stacked statements.
+  - Block DDL/DML/Lock/Into at any AST depth, WITH RECURSIVE, CROSS JOIN, niladic keywords, and non-allowlisted functions.
+- id: mod_gate3_explain
+  type: module
+  title: 'Gate 3: Read-Only EXPLAIN (FORMAT JSON), Cost & LIMIT Gate'
+  summary: Runs EXPLAIN (FORMAT JSON) (strictly forbidding EXPLAIN ANALYZE) over emlp_ro_bi with non-blocking timeout, Total
+    Cost ceiling, and LIMIT <= 10000 check.
+  owner: nhan
+  state: ACTIVE
+  trust_zone: READONLY_DB_ZONE
+  data_classification: METADATA_ONLY
+  code_paths:
+  - backend/decision_engine/gate3_explain.py
+  security_invariants:
+  - Run ONLY after Gate 2 AST passes; strictly forbid EXPLAIN ANALYZE.
+  - Enforce read-only DB role, non-blocking pool timeout, Total Cost threshold, and LIMIT <= 10000.
+- id: mod_gate4_cardinality
+  type: module
+  title: 'Gate 4: Cardinality Routing & Layout Preset Remapper'
+  summary: Routes pie<=5, 6..10000 -> bar Top-10 descending (group_others=false), >10000 -> aggregate server-paginated table
+    (row_limit=10000), and calls layout_mapper.
+  owner: nhan
+  state: ACTIVE
+  trust_zone: LLM_BOUNDARY_ZERO_PII
+  data_classification: METADATA_ONLY
+  code_paths:
+  - backend/decision_engine/gate4_cardinality.py
+  security_invariants:
+  - Enforce pie<=5, bar Top-10 order_desc=true with group_others_when_limit_reached=false, and >10000 aggregate paginated
+    table.
+  - Re-select layout_preset deterministically via layout_mapper (table_detail_focus when detail table appears).
+- id: mod_gate5_fallback
+  type: module
+  title: 'Gate 5: Bounded 2-Retry Controller & Safe 3-Chart Fallback (TC08)'
+  summary: Caps LLM generation retries to max 2 rounds and falls back to 3 safe Zero-PII charts (big_number_total, echarts_timeseries_line,
+    paginated table) on allowlisted Curated View.
+  owner: nhan
+  state: ACTIVE
+  trust_zone: LLM_BOUNDARY_ZERO_PII
+  data_classification: METADATA_ONLY
+  code_paths:
+  - backend/decision_engine/gate5_fallback.py
+  security_invariants:
+  - Never exceed 2 retry rounds; fallback reads strictly from allowlisted no-PII Curated Views and validates against Contract
+    2 v1.1.0.
+- id: mod_revalidation_gate
+  type: module
+  title: Mandatory Backend Re-Validation Gate (Pass-2 Anti-TOCTOU)
+  summary: Re-runs Gates 1-4 on Step-3-approved DashboardSpec (and compiled Superset SQL) before allowing Superset compilation,
+    rejecting unsafe edits with structured errors.
+  owner: nhan
+  state: ACTIVE
+  trust_zone: LLM_BOUNDARY_ZERO_PII
+  data_classification: METADATA_ONLY
+  code_paths:
+  - backend/decision_engine/revalidation_gate.py
+  security_invariants:
+  - Enforce Gate 1 & Gate 4 before resolving SQL, and Gate 2 SQLGlot AST strictly before Gate 3 EXPLAIN.
+- id: mod_drift_batch_job
+  type: module
+  title: Batch Drift PSI (10-Bin Quantile) & 2-Sample KS Job
+  summary: Computes per-tenant PSI (10 baseline quantile bins, eps=1e-6, stable/warning/critical) and scipy ks_2samp, persisting
+    idempotently via ON CONFLICT with dedicated writer DB role.
+  owner: nhan
+  state: ACTIVE
+  trust_zone: EMLP_BACKEND_VERIFIER
+  data_classification: METADATA_ONLY
+  code_paths:
+  - backend/jobs/drift_batch_job.py
+  security_invariants:
+  - Reject read-only BI roles (emlp_ro_*) for batch writes; use idempotent ON CONFLICT upsert into model_drift_metrics.
+- id: mod_superset_position_grid
+  type: module
+  title: Superset v2 12-Column Position Grid & SHA-256 Digest Helper
+  summary: Builds v2 position_json (ROOT_ID -> GRID_ID -> ROW-n -> COLUMN-n-m -> CHART-<id>, 12-col rows) and canonical SHA-256
+    hashes.
+  owner: chau
+  state: ACTIVE
+  trust_zone: SUPERSET_BI_ZONE
+  data_classification: METADATA_ONLY
+  code_paths:
+  - backend/superset_adapter/position_grid.py
+  security_invariants:
+  - Enforce deterministic v2 grid hierarchy with exact 12-column row totals and SHA-256 canonical digests.
+- id: mod_superset_chart_builder
+  type: module
+  title: Superset 6.1.0 5-Viz SIMPLE Params & Query Context Builder
+  summary: 'Builds Superset 6.1.0 params (expressionType=SIMPLE) and query_context for all 5 allowlisted viz_types preventing
+    Issues #27177/#47651/#46819.'
+  owner: chau
+  state: ACTIVE
+  trust_zone: SUPERSET_BI_ZONE
+  data_classification: METADATA_ONLY
+  code_paths:
+  - backend/superset_adapter/chart_builder.py
+  security_invariants:
+  - Emit only 5 allowlisted viz_types and SIMPLE metrics; never emit sqlExpression or Jinja.
+- id: mod_superset_templates_feature_store
+  type: module
+  title: 'Layer 1 Tech Template: Feature Store Health Dashboard'
+  summary: Deterministic Feature Store Health DashboardSpec and publisher on v_feature_store_health_no_pii plus hardened dashboard_template.json.
+  owner: chau
+  state: ACTIVE
+  trust_zone: SUPERSET_BI_ZONE
+  data_classification: METADATA_ONLY
+  code_paths:
+  - backend/superset_adapter/templates/feature_store.py
+  - backend/superset_adapter/templates/dashboard_template.json
+  security_invariants:
+  - Target strictly v_feature_store_health_no_pii and validate emitted Contract 3 publish spec.
+- id: mod_superset_templates_model_prod
+  type: module
+  title: 'Layer 2 Tech Template: Model Production & Drift PSI/KS Dashboards'
+  summary: Deterministic Model Production and Drift PSI/KS DashboardSpecs and publisher on v_ml_prod_predictions_daily_no_pii
+    & v_ml_prod_drift_no_pii.
+  owner: chau
+  state: ACTIVE
+  trust_zone: SUPERSET_BI_ZONE
+  data_classification: METADATA_ONLY
+  code_paths:
+  - backend/superset_adapter/templates/model_prod.py
+  security_invariants:
+  - Target strictly v_ml_prod_predictions_daily_no_pii and v_ml_prod_drift_no_pii with Contract 3 validation.
+- id: mod_embed_api
+  type: module
+  title: Embedded Guest Token FastAPI Route (/api/v1/embed/guest-token)
+  summary: Server-side FastAPI endpoint extracting tenant_id/user_id exclusively from server session and minting Superset
+    6.1.0 RLS guest tokens.
+  owner: chau
+  state: ACTIVE
+  trust_zone: SUPERSET_BI_ZONE
+  data_classification: CREDENTIALS
+  code_paths:
+  - backend/api/embed_routes.py
+  security_invariants:
+  - Reject HTTP 422 on any client-supplied tenant_id/user_id in body or query; derive identity exclusively from server session.
+- id: mod_wizard_step4_embed_ui
+  type: module
+  title: Wizard Step 4 Embedded Dashboard UI (@superset-ui/embedded-sdk)
+  summary: Frontend Step 4 React/TS integration of @superset-ui/embedded-sdk (0.4.0) with hideChartControls=true, plain token
+    fetch, and timeout handling.
+  owner: chau
+  state: ACTIVE
+  trust_zone: EMLP_CLIENT
+  data_classification: METADATA_ONLY
+  code_paths:
+  - frontend/wizard/Step4EmbeddedView.tsx
+  security_invariants:
+  - Never send tenant_id or user_id from browser; enforce hideChartControls=true and AbortController fetch timeout.
+- id: tc_phase2_pii_redactor
+  type: test_case
+  title: 'Phase 2 Unit Tests: VN 63-Province PII Redactor'
+  summary: Verifies VN email/phone/landline/63-province CCCD/CMND detection, zero false positives, block policy & Presidio
+    adapter.
+  owner: nhan
+  state: ACTIVE
+  trust_zone: EMLP_BACKEND_VERIFIER
+  data_classification: METADATA_ONLY
+  code_paths:
+  - tests/test_phase2_pii_redactor.py
+  security_invariants:
+  - Verify zero PII leakage into exceptions and zero VND/order-ID false positives.
+  test_ids:
+  - TC07
+- id: tc_phase2_verify_input
+  type: test_case
+  title: 'Phase 2 Unit Tests: Verify Input (TC02/TC03/Timeout)'
+  summary: Verifies empty/low-row/all-NULL/bad-dtype blocks, non-blocking hung connect timeout, and freshness SLA.
+  owner: nhan
+  state: ACTIVE
+  trust_zone: EMLP_BACKEND_VERIFIER
+  data_classification: METADATA_ONLY
+  code_paths:
+  - tests/test_phase2_verify_input.py
+  security_invariants:
+  - Verify non-blocking timeout returns <1s and enforces emlp_ro_bi role.
+  test_ids:
+  - TC02
+  - TC03
+- id: tc_phase2_wizard_layout
+  type: test_case
+  title: 'Phase 2 Unit Tests: Layout Mapper & Wizard Steps 1-2 API'
+  summary: Verifies deterministic 4-preset layout mapping and FastAPI /profile & /intent routes.
+  owner: nhan
+  state: ACTIVE
+  trust_zone: EMLP_BACKEND_VERIFIER
+  data_classification: METADATA_ONLY
+  code_paths:
+  - tests/test_phase2_wizard_layout.py
+  security_invariants:
+  - Verify client-supplied tenant_id returns HTTP 422.
+  test_ids:
+  - TC02
+  - TC07
+- id: tc_phase2_superset_infra
+  type: test_case
+  title: 'Phase 2 Unit Tests: Superset Client CSRF, W2 Baseline & Config'
+  summary: Verifies single-session CSRF/Referer client, W2 manual baseline harness, Docker Compose pins, SQL 002 & superset_config.py.
+  owner: chau
+  state: ACTIVE
+  trust_zone: SUPERSET_BI_ZONE
+  data_classification: METADATA_ONLY
+  code_paths:
+  - tests/test_phase2_superset_infra.py
+  security_invariants:
+  - Verify HTTPS default, CSRF/Talisman enabled, and pinned Docker tags.
+  test_ids:
+  - TC09
+- id: tc_live_phase2_superset
+  type: test_case
+  title: 'Live Docker Tests: Superset 6.1.0 Talisman, RBAC & Page 2 Sort'
+  summary: Verifies live Superset 6.1.0 shell config, idempotent RBAC bootstrap, and paginated table Page 2 global sort.
+  owner: chau
+  state: ACTIVE
+  trust_zone: SUPERSET_BI_ZONE
+  data_classification: METADATA_ONLY
+  code_paths:
+  - tests/test_live_superset_rbac.py
+  security_invariants:
+  - Gated behind @pytest.mark.docker_dev_live.
+  test_ids:
+  - TC04
+  - TC09
+- id: tc_live_phase2_verifier
+  type: test_case
+  title: 'Live Docker Tests: PG 15+ Verifier TC02/TC03/TC07a/TC07b'
+  summary: Verifies live emlp_ro_bi profiling, outbound redaction, staleness SLA, and friendly 422 on empty/all-NULL views.
+  owner: nhan
+  state: ACTIVE
+  trust_zone: EMLP_BACKEND_VERIFIER
+  data_classification: METADATA_ONLY
+  code_paths:
+  - tests/test_live_pg_verifier.py
+  security_invariants:
+  - Gated behind @pytest.mark.docker_dev_live.
+  test_ids:
+  - TC02
+  - TC03
+  - TC07
+- id: tc_phase3_guardrails_unit
+  type: test_case
+  title: 'Phase 3 Unit Tests: Gates 1-5, SQLGlot AST, EXPLAIN & /approve'
+  summary: Verifies Gate 1 semantics, Gate 2 recursive SQLGlot AST, Gate 3 EXPLAIN cost/timeout, Gate 4 layout remap, Gate
+    5 TC08 fallback, and /approve anti-TOCTOU.
+  owner: nhan
+  state: ACTIVE
+  trust_zone: LLM_BOUNDARY_ZERO_PII
+  data_classification: METADATA_ONLY
+  code_paths:
+  - tests/test_phase3_guardrails_unit.py
+  security_invariants:
+  - Verify Gate 2 runs before Gate 3 and TOCTOU edits return HTTP 422.
+  test_ids:
+  - TC04
+  - TC05
+  - TC06
+  - TC08
+- id: tc_phase3_drift_job_unit
+  type: test_case
+  title: 'Phase 3 Unit Tests: Drift PSI/KS Batch Job'
+  summary: Verifies 10-bin quantile PSI with eps=1e-6, thresholds, scipy ks_2samp, writer role enforcement, and ON CONFLICT
+    upsert.
+  owner: nhan
+  state: ACTIVE
+  trust_zone: EMLP_BACKEND_VERIFIER
+  data_classification: METADATA_ONLY
+  code_paths:
+  - tests/test_phase3_drift_job.py
+  security_invariants:
+  - Reject emlp_ro_bi role for drift batch writes.
+  test_ids:
+  - TC10
+- id: tc_phase3_compiler_embed_unit
+  type: test_case
+  title: 'Phase 3 Unit Tests: Compiler, Tech Templates, Guest Token & Step 4'
+  summary: Verifies v2 position_json, 5 viz builders, Contract 3 publish validation, 2 tech templates, /api/v1/embed/guest-token
+    & Step4 TSX.
+  owner: chau
+  state: ACTIVE
+  trust_zone: SUPERSET_BI_ZONE
+  data_classification: METADATA_ONLY
+  code_paths:
+  - tests/test_phase3_compiler_embed.py
+  security_invariants:
+  - Verify client-supplied tenant_id returns HTTP 422 and Step 4 hides chart controls.
+  test_ids:
+  - TC08
+  - TC09
+- id: tc_live_phase3_guardrails
+  type: test_case
+  title: 'Live Docker Tests: Phase 3 Guardrails TC04/TC05/TC06/TC08'
+  summary: Verifies Superset 6.1.0 result_type=query SQL across 5 viz_types, bar Top-10 ORDER+LIMIT 10, 10506 SKU table, TOCTOU
+    422, AST before EXPLAIN & TC08 fallback.
+  owner: nhan
+  state: ACTIVE
+  trust_zone: LLM_BOUNDARY_ZERO_PII
+  data_classification: METADATA_ONLY
+  code_paths:
+  - tests/test_live_phase3_guardrails.py
+  security_invariants:
+  - Gated behind @pytest.mark.docker_dev_live.
+  test_ids:
+  - TC04
+  - TC05
+  - TC06
+  - TC08
+- id: tc_live_phase3_compiler_rls
+  type: test_case
+  title: 'Live Docker Tests: TC09 X-GuestToken RLS, 2 Tech Dashboards & Drift Job'
+  summary: Proves 0 cross-tenant leak with independent X-GuestToken sessions, 403 on SQL Lab/CSV/samples, 0 false 403, <5m
+    tech dashboards, and live drift upsert.
+  owner: chau
+  state: ACTIVE
+  trust_zone: SUPERSET_BI_ZONE
+  data_classification: METADATA_ONLY
+  code_paths:
+  - tests/test_live_phase3_compiler_rls.py
+  security_invariants:
+  - Gated behind @pytest.mark.docker_dev_live.
+  test_ids:
+  - TC09
+  - TC10
+- id: mod_superset_publish_spec
+  type: module
+  title: Contract 3 EmbedPublishSpec v1.1.0 Builder & CSP Helper
+  summary: Builds and validates Contract 3 embed_publish_spec.v1.1.0 payloads with SHA-256 digests, HTTPS allowed_domains,
+    and narrow CSP headers.
+  owner: chau
+  state: ACTIVE
+  trust_zone: SUPERSET_BI_ZONE
+  data_classification: METADATA_ONLY
+  code_paths:
+  - backend/superset_adapter/publish_spec.py
+  security_invariants:
+  - Validate Contract 3 v1.1.0 via Draft202012Validator enforcing EMLP_EMBEDDED_GUEST, TTL 60..300s, and HTTPS allowed_domains.
+- id: mod_superset_publisher
+  type: module
+  title: Superset 6.1.0 Live Dashboard Publisher
+  summary: 'Creates charts (params+query_context), creates v2 dashboard, links dashboards (Issue #32966), enables embedded
+    mode, and emits Contract 3.'
+  owner: chau
+  state: ACTIVE
+  trust_zone: SUPERSET_BI_ZONE
+  data_classification: METADATA_ONLY
+  code_paths:
+  - backend/superset_adapter/publisher.py
+  security_invariants:
+  - Always send params and query_context on chart create/update, link dashboards via PUT, and validate Contract 3 output.
+- id: tc_phase3_wizard_approve
+  type: test_case
+  title: 'Phase 3 Unit Tests: Wizard /approve Anti-TOCTOU & /intent Contract 1'
+  summary: Verifies Gate 2 runs before Gate 3, /approve rejects TOCTOU with HTTP 422 before compilation, and /intent validates
+    Contract 1.
+  owner: nhan
+  state: ACTIVE
+  trust_zone: EMLP_BACKEND_VERIFIER
+  data_classification: METADATA_ONLY
+  code_paths:
+  - tests/test_phase3_wizard_approve.py
+  security_invariants:
+  - Confirm compiler is never invoked on HTTP 422 TOCTOU rejection.
+  test_ids:
+  - TC04
+  - TC05
+- id: mod_vn_pii_patterns
+  type: module
+  title: Vietnamese 63-Province CCCD, Phone, CMND & Email PII Patterns
+  summary: Holds exact 63 Vietnam province codes, compiled PII regex patterns, context validators, and optional Presidio recognizer
+    builders.
+  owner: nhan
+  state: ACTIVE
+  trust_zone: LLM_BOUNDARY_ZERO_PII
+  data_classification: RESTRICTED_PII
+  code_paths:
+  - backend/verifier/vn_pii_patterns.py
+  security_invariants:
+  - Enforce exact 63 Vietnam province codes for 12-digit CCCD and zero false positives on VND revenue or order IDs.
+- id: mod_superset_http_session
+  type: module
+  title: Superset 6.1.0 HTTP Session, JWT Login & CSRF Transport Base
+  summary: Manages single requests.Session(), Bearer JWT login, CSRF token binding, and Referer headers for all Superset write
+    requests.
+  owner: chau
+  state: ACTIVE
+  trust_zone: SUPERSET_BI_ZONE
+  data_classification: CREDENTIALS
+  code_paths:
+  - backend/superset_adapter/http_session.py
+  security_invariants:
+  - Reuse a single requests.Session() sending Authorization Bearer, X-CSRFToken, and Referer on every write call while WTF_CSRF_ENABLED=True.
 tree_edges:
 - from: root_e2e_output
   to: cluster_nhan_verifier_wizard
@@ -782,6 +1180,93 @@ tree_edges:
 - from: cluster_verification_tests
   to: tc_cluster_phase2_docker_live
   type: decomposes_into
+- from: cluster_nhan_verifier_wizard
+  to: mod_gate1_schema
+  type: decomposes_into
+- from: cluster_nhan_verifier_wizard
+  to: mod_gate2_sqlglot_ast
+  type: decomposes_into
+- from: cluster_nhan_verifier_wizard
+  to: mod_gate3_explain
+  type: decomposes_into
+- from: cluster_nhan_verifier_wizard
+  to: mod_gate4_cardinality
+  type: decomposes_into
+- from: cluster_nhan_verifier_wizard
+  to: mod_gate5_fallback
+  type: decomposes_into
+- from: cluster_nhan_verifier_wizard
+  to: mod_revalidation_gate
+  type: decomposes_into
+- from: cluster_nhan_verifier_wizard
+  to: mod_drift_batch_job
+  type: decomposes_into
+- from: cluster_chau_superset_embed
+  to: mod_superset_position_grid
+  type: decomposes_into
+- from: cluster_chau_superset_embed
+  to: mod_superset_chart_builder
+  type: decomposes_into
+- from: cluster_chau_superset_embed
+  to: mod_superset_templates_feature_store
+  type: decomposes_into
+- from: cluster_chau_superset_embed
+  to: mod_superset_templates_model_prod
+  type: decomposes_into
+- from: cluster_chau_superset_embed
+  to: mod_embed_api
+  type: decomposes_into
+- from: cluster_chau_superset_embed
+  to: mod_wizard_step4_embed_ui
+  type: decomposes_into
+- from: cluster_verification_tests
+  to: tc_phase2_pii_redactor
+  type: decomposes_into
+- from: cluster_verification_tests
+  to: tc_phase2_verify_input
+  type: decomposes_into
+- from: cluster_verification_tests
+  to: tc_phase2_wizard_layout
+  type: decomposes_into
+- from: cluster_verification_tests
+  to: tc_phase2_superset_infra
+  type: decomposes_into
+- from: cluster_verification_tests
+  to: tc_live_phase2_superset
+  type: decomposes_into
+- from: cluster_verification_tests
+  to: tc_live_phase2_verifier
+  type: decomposes_into
+- from: cluster_verification_tests
+  to: tc_phase3_guardrails_unit
+  type: decomposes_into
+- from: cluster_verification_tests
+  to: tc_phase3_drift_job_unit
+  type: decomposes_into
+- from: cluster_verification_tests
+  to: tc_phase3_compiler_embed_unit
+  type: decomposes_into
+- from: cluster_verification_tests
+  to: tc_live_phase3_guardrails
+  type: decomposes_into
+- from: cluster_verification_tests
+  to: tc_live_phase3_compiler_rls
+  type: decomposes_into
+- from: cluster_chau_superset_embed
+  to: mod_superset_publish_spec
+  type: decomposes_into
+- from: cluster_chau_superset_embed
+  to: mod_superset_publisher
+  type: decomposes_into
+- from: cluster_verification_tests
+  to: tc_phase3_wizard_approve
+  type: decomposes_into
+- from: cluster_nhan_verifier_wizard
+  to: mod_vn_pii_patterns
+  type: decomposes_into
+- from: cluster_chau_superset_embed
+  to: mod_superset_http_session
+  type: decomposes_into
 dependency_edges:
 - from: mod_wizard_draft_review
   to: mod_output_intent
@@ -800,10 +1285,6 @@ dependency_edges:
   type: produces
   note: Emits strict 5-key Zero-PII DataProfile v1.1.0 JSON with freshness and pii_scan_status.
 - from: mod_guardrails_5gates
-  to: contract_data_profile
-  type: consumes
-  note: Consumes validated DataProfile v1.1.0 without raw PII or value stats.
-- from: mod_guardrails_5gates
   to: contract_dashboard_spec
   type: produces
   note: Produces safe validated DashboardSpec v1.1.0 JSON and re-validates Gates 1-4 after Step 3 approval (anti-TOCTOU).
@@ -815,22 +1296,6 @@ dependency_edges:
   to: contract_dashboard_spec
   type: consumes
   note: Compiles re-validated DashboardSpec v1.1.0 JSON into Superset 6.1.0 templates.
-- from: mod_superset_embed_rls
-  to: mod_superset_compiler
-  type: depends_on
-  note: Embeds compiled Superset dashboard UUID and uses canonical SHA-256 digest helpers.
-- from: mod_superset_embed_rls
-  to: contract_embedded_token
-  type: produces
-  note: Produces Contract 3 EmbedPublishSpec v1.1.0 with real SHA-256 hashes, HTTPS allowed_domains, and TTL 60..300s.
-- from: mod_webhook_drift
-  to: mod_superset_compiler
-  type: depends_on
-  note: Uses compiler digest helpers to evaluate onboarding and incremental_auto_refresh drift state.
-- from: mod_webhook_drift
-  to: contract_dashboard_spec
-  type: consumes
-  note: Verifies approved_spec_hash against canonical DashboardSpec v1.1.0.
 - from: mod_webhook_drift
   to: contract_embedded_token
   type: consumes
@@ -845,16 +1310,7 @@ dependency_edges:
   to: mod_drift_ddl_contract
   type: enforces
 - from: gate_sqlglot_ast
-  to: mod_guardrails_5gates
-  type: enforces
-- from: gate_sqlglot_ast
   to: contract_dashboard_spec
-  type: enforces
-- from: gate_readonly_db
-  to: mod_guardrails_5gates
-  type: enforces
-- from: gate_readonly_db
-  to: mod_superset_compiler
   type: enforces
 - from: gate_readonly_db
   to: mod_drift_ddl_contract
@@ -999,24 +1455,9 @@ dependency_edges:
 - from: gate_rls_csp_embed
   to: mod_superset_api_client
   type: enforces
-- from: tc_cluster_verifier_pii
-  to: mod_pii_redactor
-  type: verifies
 - from: gate_readonly_db
   to: mod_pg_metadata_reader
   type: enforces
-- from: tc_cluster_verifier_pii
-  to: mod_pg_metadata_reader
-  type: verifies
-- from: tc_cluster_verifier_pii
-  to: mod_verify_input
-  type: verifies
-- from: tc_cluster_verifier_pii
-  to: mod_layout_mapper
-  type: verifies
-- from: tc_cluster_verifier_pii
-  to: mod_wizard_api
-  type: verifies
 - from: tc_cluster_phase2_docker_live
   to: mod_infra_docker_stack
   type: verifies
@@ -1034,4 +1475,325 @@ dependency_edges:
   type: verifies
 - from: tc_cluster_phase2_docker_live
   to: mod_manual_baseline_w2
+  type: verifies
+- from: mod_guardrails_5gates
+  to: mod_gate1_schema
+  type: depends_on
+- from: mod_guardrails_5gates
+  to: mod_gate2_sqlglot_ast
+  type: depends_on
+- from: mod_guardrails_5gates
+  to: mod_gate3_explain
+  type: depends_on
+- from: mod_guardrails_5gates
+  to: mod_gate4_cardinality
+  type: depends_on
+- from: mod_guardrails_5gates
+  to: mod_gate5_fallback
+  type: depends_on
+- from: mod_guardrails_5gates
+  to: mod_revalidation_gate
+  type: depends_on
+- from: mod_gate1_schema
+  to: contract_data_profile
+  type: consumes
+- from: mod_gate2_sqlglot_ast
+  to: mod_gate1_schema
+  type: depends_on
+- from: mod_gate3_explain
+  to: mod_gate1_schema
+  type: depends_on
+- from: mod_gate3_explain
+  to: mod_gate2_sqlglot_ast
+  type: depends_on
+- from: mod_gate4_cardinality
+  to: mod_gate1_schema
+  type: depends_on
+- from: mod_gate4_cardinality
+  to: mod_layout_mapper
+  type: depends_on
+- from: mod_gate5_fallback
+  to: mod_gate1_schema
+  type: depends_on
+- from: mod_revalidation_gate
+  to: mod_gate1_schema
+  type: depends_on
+- from: mod_revalidation_gate
+  to: mod_gate2_sqlglot_ast
+  type: depends_on
+- from: mod_revalidation_gate
+  to: mod_gate3_explain
+  type: depends_on
+- from: mod_revalidation_gate
+  to: mod_gate4_cardinality
+  type: depends_on
+- from: mod_wizard_api
+  to: mod_gate1_schema
+  type: depends_on
+- from: mod_wizard_api
+  to: mod_revalidation_gate
+  type: depends_on
+- from: mod_drift_batch_job
+  to: mod_drift_ddl_contract
+  type: depends_on
+- from: mod_superset_api_client
+  to: mod_superset_chart_builder
+  type: depends_on
+- from: mod_superset_embed_rls
+  to: mod_superset_chart_builder
+  type: depends_on
+- from: mod_superset_embed_rls
+  to: mod_superset_api_client
+  type: depends_on
+- from: mod_superset_compiler
+  to: mod_superset_position_grid
+  type: depends_on
+- from: mod_superset_compiler
+  to: mod_superset_chart_builder
+  type: depends_on
+- from: mod_webhook_drift
+  to: mod_superset_position_grid
+  type: depends_on
+- from: mod_superset_templates_feature_store
+  to: mod_superset_compiler
+  type: depends_on
+- from: mod_superset_templates_feature_store
+  to: mod_superset_api_client
+  type: depends_on
+- from: mod_superset_templates_model_prod
+  to: mod_superset_compiler
+  type: depends_on
+- from: mod_superset_templates_model_prod
+  to: mod_superset_api_client
+  type: depends_on
+- from: mod_embed_api
+  to: mod_superset_embed_rls
+  type: depends_on
+- from: mod_embed_api
+  to: mod_superset_api_client
+  type: depends_on
+- from: mod_wizard_step4_embed_ui
+  to: mod_embed_api
+  type: depends_on
+- from: gate_sqlglot_ast
+  to: mod_gate1_schema
+  type: enforces
+- from: gate_sqlglot_ast
+  to: mod_gate2_sqlglot_ast
+  type: enforces
+- from: gate_sqlglot_ast
+  to: mod_gate4_cardinality
+  type: enforces
+- from: gate_sqlglot_ast
+  to: mod_gate5_fallback
+  type: enforces
+- from: gate_sqlglot_ast
+  to: mod_revalidation_gate
+  type: enforces
+- from: gate_readonly_db
+  to: mod_gate3_explain
+  type: enforces
+- from: gate_readonly_db
+  to: mod_revalidation_gate
+  type: enforces
+- from: gate_readonly_db
+  to: mod_superset_chart_builder
+  type: enforces
+- from: gate_rls_csp_embed
+  to: mod_embed_api
+  type: enforces
+- from: gate_rls_csp_embed
+  to: mod_wizard_step4_embed_ui
+  type: enforces
+- from: tc_phase2_pii_redactor
+  to: mod_pii_redactor
+  type: verifies
+- from: tc_phase2_pii_redactor
+  to: mod_profiler_pii
+  type: verifies
+- from: tc_phase2_verify_input
+  to: mod_verify_input
+  type: verifies
+- from: tc_phase2_verify_input
+  to: mod_pg_metadata_reader
+  type: verifies
+- from: tc_phase2_wizard_layout
+  to: mod_layout_mapper
+  type: verifies
+- from: tc_phase2_wizard_layout
+  to: mod_wizard_api
+  type: verifies
+- from: tc_phase2_superset_infra
+  to: mod_superset_api_client
+  type: verifies
+- from: tc_phase2_superset_infra
+  to: mod_superset_hardened_config
+  type: verifies
+- from: tc_phase2_superset_infra
+  to: mod_infra_docker_stack
+  type: verifies
+- from: tc_phase2_superset_infra
+  to: mod_manual_baseline_w2
+  type: verifies
+- from: tc_live_phase2_superset
+  to: mod_superset_hardened_config
+  type: verifies
+- from: tc_live_phase2_superset
+  to: mod_superset_rbac_bootstrap
+  type: verifies
+- from: tc_live_phase2_superset
+  to: mod_superset_api_client
+  type: verifies
+- from: tc_live_phase2_verifier
+  to: mod_verify_input
+  type: verifies
+- from: tc_live_phase2_verifier
+  to: mod_wizard_api
+  type: verifies
+- from: tc_phase3_guardrails_unit
+  to: mod_gate1_schema
+  type: verifies
+- from: tc_phase3_guardrails_unit
+  to: mod_gate2_sqlglot_ast
+  type: verifies
+- from: tc_phase3_guardrails_unit
+  to: mod_gate3_explain
+  type: verifies
+- from: tc_phase3_guardrails_unit
+  to: mod_gate4_cardinality
+  type: verifies
+- from: tc_phase3_guardrails_unit
+  to: mod_gate5_fallback
+  type: verifies
+- from: tc_phase3_guardrails_unit
+  to: mod_revalidation_gate
+  type: verifies
+- from: tc_phase3_drift_job_unit
+  to: mod_drift_batch_job
+  type: verifies
+- from: tc_phase3_compiler_embed_unit
+  to: mod_superset_position_grid
+  type: verifies
+- from: tc_phase3_compiler_embed_unit
+  to: mod_superset_chart_builder
+  type: verifies
+- from: tc_phase3_compiler_embed_unit
+  to: mod_superset_compiler
+  type: verifies
+- from: tc_phase3_compiler_embed_unit
+  to: mod_superset_templates_feature_store
+  type: verifies
+- from: tc_phase3_compiler_embed_unit
+  to: mod_superset_templates_model_prod
+  type: verifies
+- from: tc_phase3_compiler_embed_unit
+  to: mod_superset_embed_rls
+  type: verifies
+- from: tc_phase3_compiler_embed_unit
+  to: mod_embed_api
+  type: verifies
+- from: tc_phase3_compiler_embed_unit
+  to: mod_wizard_step4_embed_ui
+  type: verifies
+- from: tc_cluster_superset_embed_drift
+  to: mod_superset_position_grid
+  type: verifies
+- from: tc_cluster_superset_embed_drift
+  to: mod_superset_chart_builder
+  type: verifies
+- from: tc_cluster_superset_embed_drift
+  to: mod_superset_templates_feature_store
+  type: verifies
+- from: tc_live_phase3_guardrails
+  to: mod_gate2_sqlglot_ast
+  type: verifies
+- from: tc_live_phase3_guardrails
+  to: mod_gate3_explain
+  type: verifies
+- from: tc_live_phase3_guardrails
+  to: mod_gate4_cardinality
+  type: verifies
+- from: tc_live_phase3_guardrails
+  to: mod_gate5_fallback
+  type: verifies
+- from: tc_live_phase3_guardrails
+  to: mod_revalidation_gate
+  type: verifies
+- from: tc_live_phase3_compiler_rls
+  to: mod_superset_compiler
+  type: verifies
+- from: tc_live_phase3_compiler_rls
+  to: mod_superset_embed_rls
+  type: verifies
+- from: tc_live_phase3_compiler_rls
+  to: mod_superset_templates_feature_store
+  type: verifies
+- from: tc_live_phase3_compiler_rls
+  to: mod_superset_templates_model_prod
+  type: verifies
+- from: tc_live_phase3_compiler_rls
+  to: mod_drift_batch_job
+  type: verifies
+- from: mod_superset_publish_spec
+  to: mod_superset_position_grid
+  type: depends_on
+- from: mod_superset_publish_spec
+  to: contract_embedded_token
+  type: produces
+- from: mod_superset_embed_rls
+  to: mod_superset_publish_spec
+  type: depends_on
+- from: mod_superset_publisher
+  to: mod_superset_position_grid
+  type: depends_on
+- from: mod_superset_publisher
+  to: mod_superset_chart_builder
+  type: depends_on
+- from: mod_superset_publisher
+  to: mod_superset_api_client
+  type: depends_on
+- from: mod_superset_publisher
+  to: mod_superset_publish_spec
+  type: depends_on
+- from: mod_superset_compiler
+  to: mod_superset_publisher
+  type: depends_on
+- from: gate_rls_csp_embed
+  to: mod_superset_publish_spec
+  type: enforces
+- from: gate_readonly_db
+  to: mod_superset_publisher
+  type: enforces
+- from: tc_cluster_superset_embed_drift
+  to: mod_superset_publish_spec
+  type: verifies
+- from: tc_phase3_compiler_embed_unit
+  to: mod_superset_publish_spec
+  type: verifies
+- from: tc_phase3_compiler_embed_unit
+  to: mod_superset_publisher
+  type: verifies
+- from: tc_live_phase3_compiler_rls
+  to: mod_superset_publisher
+  type: verifies
+- from: tc_phase3_wizard_approve
+  to: mod_wizard_api
+  type: verifies
+- from: tc_phase3_wizard_approve
+  to: mod_revalidation_gate
+  type: verifies
+- from: mod_pii_redactor
+  to: mod_vn_pii_patterns
+  type: depends_on
+- from: tc_phase2_pii_redactor
+  to: mod_vn_pii_patterns
+  type: verifies
+- from: mod_superset_api_client
+  to: mod_superset_http_session
+  type: depends_on
+- from: gate_rls_csp_embed
+  to: mod_superset_http_session
+  type: enforces
+- from: tc_phase2_superset_infra
+  to: mod_superset_http_session
   type: verifies

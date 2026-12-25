@@ -1,149 +1,35 @@
-"""Apache Superset 6.1.0 REST API client using a single requests.Session with CSRF & Referer."""
+"""Apache Superset 6.1.0 REST API Domain Client built on SupersetSessionBase."""
 
 from __future__ import annotations
 
+import copy
 import json
 from typing import Any
-from urllib.parse import urlparse
 
-import requests
+from backend.superset_adapter.chart_builder import build_paginated_table_payloads
+from backend.superset_adapter.http_session import (
+    DEFAULT_TIMEOUT_SECONDS,
+    WRITE_METHODS,
+    SupersetAPIError,
+    SupersetSessionBase,
+)
 
-WRITE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
-DEFAULT_TIMEOUT_SECONDS = 20.0
+__all__ = [
+    "DEFAULT_TIMEOUT_SECONDS",
+    "SupersetAPIError",
+    "SupersetClient",
+    "WRITE_METHODS",
+    "build_paginated_table_payloads",
+]
 
 
-class SupersetAPIError(RuntimeError):
-    """Raised when Apache Superset 6.1.0 REST API returns an unexpected error."""
-
-    def __init__(self, status_code: int, message: str, payload: Any = None) -> None:
-        super().__init__(f"Superset API HTTP {status_code}: {message}")
-        self.status_code = status_code
-        self.payload = payload
-
-
-class SupersetClient:
-    """Manage a single requests.Session for JWT login, CSRF token, and write API calls."""
-
-    def __init__(
-        self,
-        base_url: str,
-        *,
-        timeout: float = DEFAULT_TIMEOUT_SECONDS,
-        session: requests.Session | None = None,
-    ) -> None:
-        parsed = urlparse(base_url.strip())
-        if parsed.scheme not in {"http", "https"} or not parsed.netloc:
-            raise ValueError(f"Invalid Superset base_url: {base_url!r}")
-        self.base_url = base_url.strip().rstrip("/")
-        self.timeout = float(timeout)
-        self.session = session or requests.Session()
-        self._access_token: str | None = None
-        self._csrf_token: str | None = None
-
-    @property
-    def access_token(self) -> str | None:
-        return self._access_token
-
-    @property
-    def csrf_token(self) -> str | None:
-        return self._csrf_token
-
-    def close(self) -> None:
-        self.session.close()
-
-    def _url(self, path: str) -> str:
-        clean = path if path.startswith("/") else f"/{path}"
-        return f"{self.base_url}{clean}"
-
-    def _build_headers(self, method: str, extra: dict[str, str] | None = None) -> dict[str, str]:
-        headers: dict[str, str] = {"Accept": "application/json"}
-        if self._access_token:
-            headers["Authorization"] = f"Bearer {self._access_token}"
-        if method.upper() in WRITE_METHODS:
-            if not self._csrf_token:
-                raise RuntimeError("CSRF token missing; call login() or fetch_csrf_token() first")
-            headers["X-CSRFToken"] = self._csrf_token
-            headers["Referer"] = f"{self.base_url}/"
-            headers["Content-Type"] = "application/json"
-        if extra:
-            headers.update(extra)
-        return headers
-
-    def _parse_response(self, resp: requests.Response) -> dict[str, Any]:
-        try:
-            data = resp.json()
-        except ValueError:
-            data = {"text": resp.text}
-        if not resp.ok:
-            msg = data.get("message") if isinstance(data, dict) else str(data)
-            raise SupersetAPIError(resp.status_code, str(msg or resp.reason), payload=data)
-        return data if isinstance(data, dict) else {"result": data}
-
-    def login(self, username: str, password: str, *, provider: str = "db") -> dict[str, str]:
-        """Authenticate via POST /api/v1/security/login then fetch session CSRF token."""
-        if not username.strip() or not password:
-            raise ValueError("Superset username and password are required")
-        resp = self.session.post(
-            self._url("/api/v1/security/login"),
-            json={
-                "username": username,
-                "password": password,
-                "provider": provider,
-                "refresh": True,
-            },
-            headers={"Accept": "application/json", "Content-Type": "application/json"},
-            timeout=self.timeout,
-        )
-        data = self._parse_response(resp)
-        token = data.get("access_token")
-        if not isinstance(token, str) or not token:
-            raise SupersetAPIError(resp.status_code, "Login response missing access_token", payload=data)
-        self._access_token = token
-        csrf = self.fetch_csrf_token()
-        return {"access_token": token, "csrf_token": csrf}
-
-    def fetch_csrf_token(self) -> str:
-        """Fetch CSRF token using the authenticated session so session cookie is bound."""
-        resp = self.session.get(
-            self._url("/api/v1/security/csrf_token/"),
-            headers=self._build_headers("GET"),
-            timeout=self.timeout,
-        )
-        data = self._parse_response(resp)
-        token = data.get("result")
-        if not isinstance(token, str) or not token:
-            raise SupersetAPIError(resp.status_code, "CSRF endpoint returned empty result", payload=data)
-        self._csrf_token = token
-        return token
-
-    def request(
-        self,
-        method: str,
-        path: str,
-        *,
-        json_body: dict[str, Any] | None = None,
-        params: dict[str, Any] | None = None,
-        extra_headers: dict[str, str] | None = None,
-    ) -> dict[str, Any]:
-        """Execute an authenticated Superset REST API call on the shared Session."""
-        verb = method.upper()
-        resp = self.session.request(
-            verb,
-            self._url(path),
-            json=json_body,
-            params=params,
-            headers=self._build_headers(verb, extra=extra_headers),
-            timeout=self.timeout,
-        )
-        return self._parse_response(resp)
+class SupersetClient(SupersetSessionBase):
+    """Domain REST operations on Apache Superset 6.1.0 (datasets, charts, dashboards, embed, guest tokens)."""
 
     def find_dataset(self, table_name: str) -> dict[str, Any]:
         """Look up a registered Superset dataset by exact table/view name."""
-        query_filter = json.dumps(
-            {"filters": [{"col": "table_name", "opr": "eq", "value": table_name}]}
-        )
-        data = self.request("GET", "/api/v1/dataset/", params={"q": query_filter})
-        items = data.get("result") or []
+        q = json.dumps({"filters": [{"col": "table_name", "opr": "eq", "value": table_name}]})
+        items = self.request("GET", "/api/v1/dataset/", params={"q": q}).get("result") or []
         for item in items:
             if item.get("table_name") == table_name:
                 return dict(item)
@@ -175,70 +61,74 @@ class SupersetClient:
             payload["dashboards"] = [int(d) for d in dashboards]
         return self.request("POST", "/api/v1/chart/", json_body=payload)
 
+    def update_chart_dashboards(
+        self,
+        chart_id: int,
+        dashboard_ids: list[int],
+        *,
+        params: dict[str, Any] | None = None,
+        query_context: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Update chart dashboard links via PUT /api/v1/chart/{id} (avoids Issue #32966 chart drop)."""
+        payload: dict[str, Any] = {"dashboards": [int(d) for d in dashboard_ids]}
+        if params is not None:
+            payload["params"] = json.dumps(params, sort_keys=True)
+        if query_context is not None:
+            payload["query_context"] = json.dumps(query_context, sort_keys=True)
+        return self.request("PUT", f"/api/v1/chart/{int(chart_id)}", json_body=payload)
+
+    def create_dashboard(
+        self,
+        *,
+        dashboard_title: str,
+        slug: str,
+        position_json: dict[str, Any],
+        published: bool = True,
+        json_metadata: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Create a Superset 6.1.0 dashboard via POST /api/v1/dashboard/."""
+        payload: dict[str, Any] = {
+            "dashboard_title": dashboard_title,
+            "slug": slug,
+            "position_json": json.dumps(position_json, sort_keys=True),
+            "published": bool(published),
+        }
+        if json_metadata is not None:
+            payload["json_metadata"] = json.dumps(json_metadata, sort_keys=True)
+        return self.request("POST", "/api/v1/dashboard/", json_body=payload)
+
+    def enable_embedded_dashboard(self, dashboard_id: int, allowed_domains: list[str]) -> dict[str, Any]:
+        """Enable embedded mode on dashboard via POST /api/v1/dashboard/{id}/embedded."""
+        if not allowed_domains:
+            raise ValueError("allowed_domains must be non-empty")
+        return self.request("POST", f"/api/v1/dashboard/{int(dashboard_id)}/embedded", json_body={"allowed_domains": list(allowed_domains)})
+
+    def query_chart_sql(self, query_context: dict[str, Any]) -> list[str]:
+        """Compile real SQL via POST /api/v1/chart/data with result_type='query' (no DB execution)."""
+        payload = copy.deepcopy(query_context)
+        payload["result_type"] = "query"
+        data = self.request("POST", "/api/v1/chart/data", json_body=payload)
+        sqls = [str(item["query"]).strip() for item in (data.get("result") or []) if item.get("query")]
+        if not sqls:
+            raise SupersetAPIError(500, "Superset result_type='query' returned no SQL statements", payload=data)
+        return sqls
+
     def query_chart_data(self, query_context: dict[str, Any]) -> dict[str, Any]:
         """Execute POST /api/v1/chart/data using the active session and CSRF headers."""
         return self.request("POST", "/api/v1/chart/data", json_body=query_context)
 
+    def issue_guest_token(
+        self,
+        *,
+        user: dict[str, str],
+        resources: list[dict[str, str]],
+        rls: list[dict[str, Any]],
+    ) -> dict[str, Any]:
+        """Mint a Superset 6.1.0 Guest Token via POST /api/v1/security/guest_token/."""
+        return self.request("POST", "/api/v1/security/guest_token/", json_body={"user": user, "resources": resources, "rls": rls})
+
     def delete_chart(self, chart_id: int) -> dict[str, Any]:
-        """Delete a chart by ID via DELETE /api/v1/chart/{id}."""
         return self.request("DELETE", f"/api/v1/chart/{int(chart_id)}")
 
-
-def build_paginated_table_payloads(
-    datasource_id: int,
-    *,
-    groupby_column: str,
-    metric_column: str,
-    aggregate: str = "SUM",
-    metric_label: str = "total_net_revenue_vnd",
-    page_length: int = 50,
-    row_limit: int = 10000,
-    row_offset: int = 0,
-    order_desc: bool = True,
-) -> tuple[dict[str, Any], dict[str, Any]]:
-    """Build Superset 6.1.0 params + query_context for aggregate server-paginated table."""
-    if not (10 <= page_length <= 200):
-        raise ValueError("page_length must be within 10..200")
-    if not (1 <= row_limit <= 10000):
-        raise ValueError("row_limit must be within 1..10000")
-    if row_offset < 0:
-        raise ValueError("row_offset must be non-negative")
-
-    simple_metric = {
-        "expressionType": "SIMPLE",
-        "column": {"column_name": metric_column},
-        "aggregate": aggregate,
-        "label": metric_label,
-    }
-    params: dict[str, Any] = {
-        "datasource": f"{int(datasource_id)}__table",
-        "viz_type": "table",
-        "query_mode": "aggregate",
-        "groupby": [groupby_column],
-        "metrics": [simple_metric],
-        "order_desc": order_desc,
-        "server_pagination": True,
-        "server_page_length": int(page_length),
-        "row_limit": int(row_limit),
-        "adhoc_filters": [],
-    }
-    query_context: dict[str, Any] = {
-        "datasource": {"id": int(datasource_id), "type": "table"},
-        "force": False,
-        "form_data": params,
-        "result_format": "json",
-        "result_type": "full",
-        "queries": [
-            {
-                "columns": [groupby_column],
-                "metrics": [simple_metric],
-                "orderby": [[simple_metric, not order_desc]],
-                "row_limit": int(page_length),
-                "row_offset": int(row_offset),
-                "extras": {"having": "", "where": ""},
-                "filters": [],
-                "is_rowcount": False,
-            }
-        ],
-    }
-    return params, query_context
+    def delete_dashboard(self, dashboard_id: int) -> dict[str, Any]:
+        return self.request("DELETE", f"/api/v1/dashboard/{int(dashboard_id)}")

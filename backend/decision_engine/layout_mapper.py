@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
+import re
+from typing import Any, Iterable
 
 from backend.verifier.intent_schema import OutputIntent, validate_output_intent
 
 HIGH_CARDINALITY_THRESHOLD = 10000
 ID_LIKE_SUFFIXES = ("_id", "id")
 DRIFT_KEYWORDS = frozenset({"drift", "psi", "ks", "feature_store", "null_pct", "freshness"})
+_GENERIC_COL_PARTS = frozenset({"product", "customer", "user", "order", "item", "data", "code", "name", "type", "value", "date", "time"})
 
 PRESET_GRID_BLUEPRINTS: dict[str, tuple[tuple[int, ...], ...]] = {
     "kpi_top_trend_grid": ((4, 8), (12,)),
@@ -58,14 +60,35 @@ def detect_high_cardinality_dimensions(data_profile: dict[str, Any] | None) -> l
     return sorted(hits)
 
 
+def _referenced_high_card_cols(high_card_cols: list[str], goal_lower: str, kpi_text: str) -> list[str]:
+    """Return only high-cardinality columns actually referenced in target_kpis or business_goal."""
+    combined = f"{goal_lower} {kpi_text}"
+    matched: list[str] = []
+    for col in high_card_cols:
+        col_low = col.lower()
+        tokens = [col_low] + [
+            part for part in col_low.split("_") if len(part) >= 3 and part not in _GENERIC_COL_PARTS
+        ]
+        if any(re.search(rf"(?<![a-z0-9_]){re.escape(tok)}(?![a-z0-9_])", combined) for tok in tokens):
+            matched.append(col)
+    return matched
+
+
 def map_intent_to_layout(
     output_intent: OutputIntent | dict[str, Any],
     *,
     data_profile: dict[str, Any] | None = None,
     prefer_executive_2x2: bool = False,
     force_table_focus: bool = False,
+    used_columns: Iterable[str] | None = None,
 ) -> LayoutPlan:
-    """Deterministically map OutputIntent & DataProfile into one of 4 schema-valid presets."""
+    """Deterministically map OutputIntent & DataProfile into one of 4 schema-valid presets.
+
+    Never forces table_detail_focus merely because an unused >10,000 column exists in data_profile:
+    only chooses table_detail_focus when force_table_focus=True (actual detail table after Gate 4)
+    or when a >10,000 column is explicitly referenced in target_kpis / business_goal (and not
+    excluded by used_columns).
+    """
     intent = (
         output_intent
         if isinstance(output_intent, OutputIntent)
@@ -79,12 +102,20 @@ def map_intent_to_layout(
     kpi_text = " ".join(intent.target_kpis).lower()
     is_drift_focus = any(tok in goal_lower or tok in kpi_text for tok in DRIFT_KEYWORDS)
 
-    if force_table_focus or (high_card_cols and not prefer_executive_2x2 and intent.dashboard_layer == "business_kpis"):
+    if used_columns is not None:
+        used_set = {str(c) for c in used_columns}
+        active_high_card = [c for c in high_card_cols if c in used_set]
+    else:
+        active_high_card = _referenced_high_card_cols(high_card_cols, goal_lower, kpi_text)
+
+    if force_table_focus or (
+        active_high_card and not prefer_executive_2x2 and intent.dashboard_layer == "business_kpis"
+    ):
         preset = "table_detail_focus"
         slots = ("big_number_total", "big_number_total", "big_number_total", "table")
         reason = (
-            f"High-cardinality dimensions {high_card_cols} (> {HIGH_CARDINALITY_THRESHOLD}) "
-            "require full-width server-paginated aggregate table."
+            f"Detail table or referenced high-cardinality dimensions {active_high_card} "
+            f"(> {HIGH_CARDINALITY_THRESHOLD}) require full-width server-paginated aggregate table."
         )
     elif intent.dashboard_layer == "feature_store" or (
         intent.dashboard_layer == "model_prod" and is_drift_focus
