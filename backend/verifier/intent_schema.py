@@ -1,10 +1,16 @@
-"""Phase 0 stub: OutputIntent validation for 3 EMLP-P05 dashboard layers."""
+"""OutputIntent validation and deterministic layout_preset routing (3 EMLP-P05 layers)."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 
 ALLOWED_DASHBOARD_LAYERS = frozenset({"feature_store", "model_prod", "business_kpis"})
+ALLOWED_PII_SCAN_STATUSES = frozenset({"passed_clean", "redacted_clean"})
+LAYER_DEFAULT_LAYOUT: dict[str, str] = {
+    "feature_store": "feature_drift_split",
+    "model_prod": "kpi_top_trend_grid",
+    "business_kpis": "kpi_top_trend_grid",
+}
 
 
 @dataclass(frozen=True)
@@ -13,6 +19,7 @@ class OutputIntent:
     business_goal: str
     target_kpis: tuple[str, ...]
     time_column: str | None = None
+    pii_scan_status: str = "passed_clean"
 
 
 def validate_output_intent(payload: dict[str, object]) -> OutputIntent:
@@ -33,9 +40,21 @@ def validate_output_intent(payload: dict[str, object]) -> OutputIntent:
     if time_col is not None and (not isinstance(time_col, str) or not time_col.strip()):
         raise ValueError("time_column must be a non-empty string or None")
 
+    scan_status = payload.get("pii_scan_status", "passed_clean")
+    if not isinstance(scan_status, str) or scan_status not in ALLOWED_PII_SCAN_STATUSES:
+        raise ValueError(f"Unsupported pii_scan_status: {scan_status!r}")
+
     return OutputIntent(
         dashboard_layer=layer,
         business_goal=goal.strip(),
         target_kpis=tuple(k.strip() for k in kpis),
         time_column=time_col.strip() if isinstance(time_col, str) else None,
+        pii_scan_status=scan_status,
     )
+
+
+def select_layout_preset(intent: OutputIntent, high_cardinality: bool = False) -> str:
+    """Deterministically map OutputIntent to a 12-column Superset layout_preset."""
+    if high_cardinality:
+        return "table_detail_focus"
+    return LAYER_DEFAULT_LAYOUT[intent.dashboard_layer]

@@ -20,6 +20,7 @@ def _copy_studio_fixture(dst: Path) -> Path:
     for rel in (
         "arch",
         "contracts",
+        "db",
         "backend",
         "frontend",
         "tests",
@@ -137,13 +138,13 @@ def test_ac04_path_traversal_returns_403(tmp_path: Path) -> None:
 
     ok_resp = client.get(
         "/api/example",
-        params={"path": "contracts/examples/data_profile_sample.json"},
+        params={"path": "contracts/examples/data_profile.v1.1.0.example.json"},
         headers=auth,
     )
     assert ok_resp.status_code == 200
     body = ok_resp.json()
-    assert body["filename"] == "data_profile_sample.json"
-    assert body["content"]["dataset_id"] == "ml_prod_predictions_daily"
+    assert body["filename"] == "data_profile.v1.1.0.example.json"
+    assert body["content"]["dataset_id"] == "v_biz_orders_daily_no_pii"
 
 
 def test_ac04_symlink_escape_returns_403(

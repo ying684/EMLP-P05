@@ -1,0 +1,29 @@
+{
+  "schema_version": "1.1.0",
+  "dataset_id": "v_biz_orders_daily_no_pii",
+  "rls_tenant_column": "tenant_id",
+  "source_view_mode": "curated_no_pii_view",
+  "row_count": 48250,
+  "freshness": {
+    "max_event_time": "2026-12-25T01:30:00Z",
+    "profiled_at": "2026-12-25T02:00:00Z",
+    "lag_hours": 0.5,
+    "sla_hours": 24.0,
+    "is_stale": false
+  },
+  "output_intent": {
+    "dashboard_layer": "business_kpis",
+    "business_goal": "Theo dõi doanh thu ròng theo ngày và tỷ trọng đơn hàng theo 5 khu vực trong 30 ngày",
+    "target_kpis": ["net_revenue_vnd", "order_count_by_region"],
+    "time_column": "order_date",
+    "pii_scan_status": "passed_clean"
+  },
+  "columns": [
+    {"name": "tenant_id", "dtype": "string", "null_pct": 0.0, "distinct_count": 2, "is_pii_dropped": false},
+    {"name": "order_date", "dtype": "date", "null_pct": 0.0, "distinct_count": 30, "is_pii_dropped": false},
+    {"name": "order_id", "dtype": "string", "null_pct": 0.0, "distinct_count": 48250, "is_pii_dropped": false},
+    {"name": "net_revenue_vnd", "dtype": "float", "null_pct": 0.2, "distinct_count": 42100, "is_pii_dropped": false},
+    {"name": "region_code", "dtype": "string", "null_pct": 0.0, "distinct_count": 5, "is_pii_dropped": false},
+    {"name": "product_sku", "dtype": "string", "null_pct": 0.0, "distinct_count": 10500, "is_pii_dropped": false}
+  ]
+}

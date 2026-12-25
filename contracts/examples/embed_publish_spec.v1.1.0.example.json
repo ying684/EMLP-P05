@@ -1,0 +1,44 @@
+{
+  "schema_version": "1.1.0",
+  "dashboard_id": 101,
+  "dashboard_slug": "biz_orders_30d_overview",
+  "dashboard_layer": "business_kpis",
+  "embedded_uuid": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+  "dataset_pk": 42,
+  "dataset_id": "v_biz_orders_daily_no_pii",
+  "rls_tenant_column": "tenant_id",
+  "allowed_domains": [
+    "https://app.emlp.example.com"
+  ],
+  "guest_role_name": "EMLP_EMBEDDED_GUEST",
+  "token_ttl_seconds": 300,
+  "approved_spec_hash": "ff61028c55d77588abaefce50d9547ba23e9ec16b71105b830fe80b1e8676bfd",
+  "schema_snapshot_hash": "599cddef7fb70ea7f0d31449b8a101131d29a3441064b3444cf55955cc98eadf",
+  "column_snapshot": [
+    {
+      "name": "tenant_id",
+      "dtype": "string"
+    },
+    {
+      "name": "order_date",
+      "dtype": "date"
+    },
+    {
+      "name": "order_id",
+      "dtype": "string"
+    },
+    {
+      "name": "net_revenue_vnd",
+      "dtype": "float"
+    },
+    {
+      "name": "region_code",
+      "dtype": "string"
+    },
+    {
+      "name": "product_sku",
+      "dtype": "string"
+    }
+  ],
+  "published_at": "2026-12-25T02:05:00Z"
+}

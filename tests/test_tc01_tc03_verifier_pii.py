@@ -1,4 +1,4 @@
-"""TC01-TC03 Verification Suite: Zero-PII DataProfile, OutputIntent, and Metadata Checks."""
+"""TC01-TC03 & TC07a/b Verification Suite: DataProfile v1.1.0 (5-key strict), Freshness, Outbound PII Redactor."""
 
 from __future__ import annotations
 
@@ -10,9 +10,14 @@ import jsonschema
 from jsonschema import Draft202012Validator
 import pytest
 
-from backend.verifier.intent_schema import validate_output_intent
+from backend.verifier.intent_schema import select_layout_preset, validate_output_intent
 from backend.verifier.pandera_checks import check_column_metadata
-from backend.verifier.profiler import assert_zero_pii_payload, strip_pii_and_profile
+from backend.verifier.profiler import (
+    assert_zero_pii_payload,
+    detect_pii_canary_in_payload,
+    scan_and_redact_outbound_payload,
+    strip_pii_and_profile,
+)
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -21,45 +26,78 @@ def _load_json(rel_path: str) -> dict:
     return json.loads((REPO_ROOT / rel_path).read_text(encoding="utf-8"))
 
 
-def test_tc01_data_profile_schema_and_zero_pii_enforcement() -> None:
-    """TC01: Valid sample passes; sample_values and string min/max are rejected."""
-    schema = _load_json("contracts/data_profile.schema.json")
-    sample = _load_json("contracts/examples/data_profile_sample.json")
+def test_tc01_data_profile_v110_schema_and_strict_5_key_columns() -> None:
+    """TC01: Contract 1 v1.1.0 requires freshness, pii_scan_status, 5-key columns; bans min/max/mean/sample_values."""
+    schema = _load_json("contracts/data_profile.v1.1.0.schema.json")
+    sample = _load_json("contracts/examples/data_profile.v1.1.0.example.json")
     validator = Draft202012Validator(schema)
 
     validator.validate(sample)
+    assert sample["schema_version"] == "1.1.0"
+    assert sample["rls_tenant_column"] == "tenant_id"
+    assert sample["output_intent"]["pii_scan_status"] == "passed_clean"
+    assert sample["freshness"]["is_stale"] is False
+    region_col = next(col for col in sample["columns"] if col["name"] == "region_code")
+    assert region_col["distinct_count"] == 5
+    sku_col = next(col for col in sample["columns"] if col["name"] == "product_sku")
+    assert sku_col["distinct_count"] > 10000
     assert_zero_pii_payload(sample)
+    assert check_column_metadata(sample["columns"]) == []
 
-    with_samples = copy.deepcopy(sample)
-    with_samples["columns"][0]["sample_values"] = ["alice@example.com"]
+    # Strictly 5 keys allowed on every column; min, max, mean, sample_values MUST be rejected
+    for forbidden_key, bad_val in (
+        ("min", 10.0),
+        ("max", 85000000.0),
+        ("mean", 412500.0),
+        ("sample_values", ["tenant_a"]),
+        ("extra_meta", "unexpected"),
+    ):
+        tampered = copy.deepcopy(sample)
+        tampered["columns"][3][forbidden_key] = bad_val
+        with pytest.raises(jsonschema.ValidationError):
+            validator.validate(tampered)
+        with pytest.raises(ValueError, match="Zero-PII"):
+            assert_zero_pii_payload(tampered)
+
+    # is_pii_dropped must be false on emitted columns
+    pii_true = copy.deepcopy(sample)
+    pii_true["columns"][0]["is_pii_dropped"] = True
     with pytest.raises(jsonschema.ValidationError):
-        validator.validate(with_samples)
-    with pytest.raises(ValueError, match="sample_values"):
-        assert_zero_pii_payload(with_samples)
+        validator.validate(pii_true)
 
-    with_string_minmax = copy.deepcopy(sample)
-    for col in with_string_minmax["columns"]:
-        if col["dtype"] == "string":
-            col["min"] = "alice"
-            col["max"] = "zoe"
+    # Missing freshness block MUST fail
+    no_freshness = copy.deepcopy(sample)
+    del no_freshness["freshness"]
     with pytest.raises(jsonschema.ValidationError):
-        validator.validate(with_string_minmax)
-    with pytest.raises(ValueError, match="min/max"):
-        assert_zero_pii_payload(with_string_minmax)
+        validator.validate(no_freshness)
+
+    # Invalid pii_scan_status MUST fail
+    bad_status = copy.deepcopy(sample)
+    bad_status["output_intent"]["pii_scan_status"] = "skipped"
+    with pytest.raises(jsonschema.ValidationError):
+        validator.validate(bad_status)
 
 
-def test_tc02_output_intent_covers_three_dashboard_layers() -> None:
-    """TC02: OutputIntent accepts feature_store, model_prod, business_kpis and rejects others."""
-    for layer in ("feature_store", "model_prod", "business_kpis"):
+def test_tc02_output_intent_covers_three_layers_and_deterministic_layout() -> None:
+    """TC02: OutputIntent accepts 3 layers, maps deterministically to layout_preset, rejects invalid."""
+    expected_presets = {
+        "feature_store": "feature_drift_split",
+        "model_prod": "kpi_top_trend_grid",
+        "business_kpis": "kpi_top_trend_grid",
+    }
+    for layer, expected_preset in expected_presets.items():
         intent = validate_output_intent(
             {
                 "dashboard_layer": layer,
                 "business_goal": f"Monitor {layer} metrics",
                 "target_kpis": ["kpi_primary"],
                 "time_column": "event_date",
+                "pii_scan_status": "passed_clean",
             }
         )
         assert intent.dashboard_layer == layer
+        assert select_layout_preset(intent) == expected_preset
+        assert select_layout_preset(intent, high_cardinality=True) == "table_detail_focus"
 
     with pytest.raises(ValueError, match="dashboard_layer"):
         validate_output_intent(
@@ -71,51 +109,110 @@ def test_tc02_output_intent_covers_three_dashboard_layers() -> None:
         )
 
 
-def test_tc03_pandera_checks_and_strip_pii_profiler() -> None:
-    """TC03: Metadata checks validate bounds and strip_pii_and_profile drops unsafe fields."""
-    schema = _load_json("contracts/data_profile.schema.json")
+def test_tc03_and_tc07_strip_pii_outbound_redactor_and_vn_canaries() -> None:
+    """TC03/TC07a/b: PII columns stripped, min/max/mean never emitted, business_goal PII redacted cleanly."""
+    schema = _load_json("contracts/data_profile.v1.1.0.schema.json")
     raw_cols = [
         {
-            "name": "customer_name",
+            "name": "tenant_id",
+            "dtype": "string",
+            "null_pct": 0.0,
+            "distinct_count": 2,
+        },
+        {
+            "name": "customer_email",
             "dtype": "string",
             "null_pct": 0.0,
             "distinct_count": 500,
-            "sample_values": ["Alice", "Bob"],
-            "min": "Aaron",
-            "max": "Zoe",
         },
         {
-            "name": "revenue_usd",
+            "name": "so_dien_thoai",
+            "dtype": "string",
+            "null_pct": 0.0,
+            "distinct_count": 500,
+        },
+        {
+            "name": "net_revenue_vnd",
             "dtype": "float",
-            "null_pct": 1.2,
+            "null_pct": 0.2,
             "distinct_count": 480,
-            "min": 10.0,
-            "max": 9999.5,
-            "mean": 250.4,
+            "min": 15000.0,
+            "max": 85000000.0,
+            "mean": 412500.0,
         },
     ]
     profile = strip_pii_and_profile(
-        dataset_id="biz_kpi_orders",
+        dataset_id="v_biz_orders_daily_no_pii",
         raw_columns=raw_cols,
         output_intent={
             "dashboard_layer": "business_kpis",
-            "business_goal": "Track revenue by region",
-            "target_kpis": ["revenue_usd"],
+            "business_goal": "Track revenue for test.user@example.com phone 0912345678 cccd 079099001234",
+            "target_kpis": ["net_revenue_vnd"],
             "time_column": None,
+        },
+        row_count=12500,
+        freshness={
+            "max_event_time": "2026-12-23T00:00:00Z",
+            "profiled_at": "2026-12-25T02:00:00Z",
+            "lag_hours": 50.0,
+            "sla_hours": 24.0,
+            "is_stale": True,
         },
     )
     Draft202012Validator(schema).validate(profile)
+    assert profile["row_count"] == 12500
+    assert profile["freshness"]["is_stale"] is True
+    assert profile["output_intent"]["pii_scan_status"] == "redacted_clean"
+    assert "test.user@example.com" not in profile["output_intent"]["business_goal"]
+    assert "0912345678" not in profile["output_intent"]["business_goal"]
+    assert "079099001234" not in profile["output_intent"]["business_goal"]
+    assert "[REDACTED_EMAIL]" in profile["output_intent"]["business_goal"]
+    assert "[REDACTED_VN_PHONE]" in profile["output_intent"]["business_goal"]
+    assert "[REDACTED_VN_CCCD]" in profile["output_intent"]["business_goal"]
+
+    col_names = {c["name"] for c in profile["columns"]}
+    assert "customer_email" not in col_names
+    assert "so_dien_thoai" not in col_names
+    rev_col = next(c for c in profile["columns"] if c["name"] == "net_revenue_vnd")
+    assert set(rev_col.keys()) == {"name", "dtype", "null_pct", "distinct_count", "is_pii_dropped"}
     assert check_column_metadata(profile["columns"]) == []
 
-    bad_errors = check_column_metadata(
-        [
+    # Direct unredacted canary payload MUST fail assert_zero_pii_payload
+    raw_canary_payload = {
+        "schema_version": "1.1.0",
+        "dataset_id": "v_biz_orders_daily_no_pii",
+        "rls_tenant_column": "tenant_id",
+        "source_view_mode": "curated_no_pii_view",
+        "row_count": 10,
+        "freshness": {
+            "max_event_time": "2026-12-25T01:00:00Z",
+            "profiled_at": "2026-12-25T02:00:00Z",
+            "lag_hours": 1.0,
+            "sla_hours": 24.0,
+            "is_stale": False,
+        },
+        "output_intent": {
+            "dashboard_layer": "business_kpis",
+            "business_goal": "Canary leak: test.user@example.com 0912345678 079099001234",
+            "target_kpis": ["orders"],
+            "pii_scan_status": "passed_clean",
+        },
+        "columns": [
             {
-                "name": "bad_col",
-                "dtype": "string",
-                "null_pct": 150.0,
-                "distinct_count": -1,
-                "sample_values": ["leak"],
+                "name": "orders",
+                "dtype": "integer",
+                "null_pct": 0.0,
+                "distinct_count": 10,
+                "is_pii_dropped": False,
             }
-        ]
-    )
-    assert len(bad_errors) == 3
+        ],
+    }
+    hits = set(detect_pii_canary_in_payload(raw_canary_payload))
+    assert hits == {"EMAIL", "VN_PHONE", "VN_CCCD"}
+    with pytest.raises(ValueError, match="canary"):
+        assert_zero_pii_payload(raw_canary_payload)
+
+    redacted, labels = scan_and_redact_outbound_payload(raw_canary_payload)
+    assert set(labels) == {"EMAIL", "VN_PHONE", "VN_CCCD"}
+    assert redacted["output_intent"]["pii_scan_status"] == "redacted_clean"
+    assert_zero_pii_payload(redacted)

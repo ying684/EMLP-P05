@@ -33,6 +33,11 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Install DejaVu Unicode fonts for PDF v3 build
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends fonts-dejavu-core
+
       - name: Install pinned dependencies
         run: |
           python -m pip install --upgrade pip
@@ -55,7 +60,7 @@ jobs:
         run: python tools/arch_cli.py verify
 
       - name: Bandit Python SAST
-        run: bandit -c pyproject.toml -ll -r backend tools
+        run: bandit -c pyproject.toml -ll -r backend tools scripts
 
       - name: Dependency Vulnerability Audit (pip-audit --strict .)
         run: pip-audit --strict --progress-spinner off .
@@ -70,5 +75,8 @@ jobs:
             --config p/security-audit \
             --config p/secrets
 
-      - name: Run Verification Test Suite (TC01-TC10 + Control Plane)
+      - name: Build Report v3 PDF (Draft 2020-12 Schema Gate)
+        run: python scripts/build_report_v3_pdf.py
+
+      - name: Run Verification Test Suite (TC01-TC10 + Control Plane + PDF v3 Round-Trip)
         run: pytest -vv

@@ -1,0 +1,63 @@
+{
+  "schema_version": "1.1.0",
+  "dashboard_id": "biz_orders_30d_overview",
+  "title": "Business KPIs - Doanh thu Ròng và Tỷ trọng Đơn hàng (30 ngày)",
+  "dashboard_layer": "business_kpis",
+  "dataset_id": "v_biz_orders_daily_no_pii",
+  "layout_preset": "kpi_top_trend_grid",
+  "time_range": "Last 30 days",
+  "freshness_warning": false,
+  "charts": [
+    {
+      "chart_id": "kpi_total_net_revenue",
+      "title": "Tổng Doanh thu Ròng (30 ngày)",
+      "viz_type": "big_number_total",
+      "metrics": [
+        {
+          "column": "net_revenue_vnd",
+          "aggregate": "SUM",
+          "label": "Tổng Doanh thu Ròng (VND)"
+        }
+      ],
+      "time_column": "order_date",
+      "time_range": "Last 30 days",
+      "grid_width": 4,
+      "row_limit": 1
+    },
+    {
+      "chart_id": "trend_daily_revenue",
+      "title": "Xu hướng Doanh thu Ròng theo Ngày",
+      "viz_type": "echarts_timeseries_line",
+      "metrics": [
+        {
+          "column": "net_revenue_vnd",
+          "aggregate": "SUM",
+          "label": "Doanh thu Ròng theo Ngày"
+        }
+      ],
+      "time_column": "order_date",
+      "time_range": "Last 30 days",
+      "grid_width": 8,
+      "row_limit": 1000
+    },
+    {
+      "chart_id": "share_orders_by_region",
+      "title": "Tỷ trọng Đơn hàng theo Khu vực (5 vùng)",
+      "viz_type": "pie",
+      "metrics": [
+        {
+          "column": "order_id",
+          "aggregate": "COUNT",
+          "label": "Số đơn hàng"
+        }
+      ],
+      "dimensions": [
+        "region_code"
+      ],
+      "time_column": "order_date",
+      "time_range": "Last 30 days",
+      "grid_width": 12,
+      "row_limit": 5
+    }
+  ]
+}

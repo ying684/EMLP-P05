@@ -3,20 +3,30 @@ project: EMLP-P05
 nodes:
 - id: root_e2e_output
   type: output_root
-  title: EMLP-P05 Embedded Auto Dashboard
-  summary: 'End-to-end embedded auto-dashboard platform spanning 3 layers: Feature Store, Model Prod, and Business KPIs.'
+  title: EMLP-P05 Embedded Auto Dashboard (v3 SSOT)
+  summary: 'Closed-loop 4-step embedded auto-dashboard platform (with Backend Re-Validation Gate anti-TOCTOU after Step 3,
+    Runtime Outbound PII Scanner & Redactor, and 2 lifecycle modes: onboarding & incremental_auto_refresh) spanning 3 layers:
+    Feature Store, Model Prod, and Business KPIs.'
   owner: shared
   state: ACTIVE
   trust_zone: EMLP_CLIENT
   data_classification: METADATA_ONLY
   code_paths: []
   security_invariants:
-  - All 3 dashboard layers (Feature Store, Model Prod, Business KPIs) must cross explicit JSON Schema contracts.
-  - No raw PII or credentials may cross LLM_BOUNDARY_ZERO_PII.
+  - All 3 dashboard layers (Feature Store, Model Prod, Business KPIs) must cross explicit v1.1.0 JSON Schema Draft 2020-12
+    contracts.
+  - Closed-loop 4-step workflow enforces Backend Re-Validation Gate (re-running Gates 1-4 after Step 3 approval) to eliminate
+    TOCTOU tampering.
+  - 'Supports 2 lifecycle modes: onboarding (auto-build 2 Tech layers + Business KPIs draft awaiting approval) and incremental_auto_refresh
+    (auto-refresh 2 Tech layers + reuse Approved Business KPIs Spec by approved_spec_hash, triggering fallback and new draft
+    only on breaking Schema Drift).'
+  - Runtime Outbound PII Scanner & Redactor scans the entire outbound LLM payload including output_intent.business_goal; zero
+    raw rows, PII, min/max/mean, or sample_values may cross LLM_BOUNDARY_ZERO_PII.
 - id: cluster_nhan_verifier_wizard
   type: cluster
   title: Nhan Branch - Verifier, Guardrails & Wizard Steps 1-3
-  summary: Zero-PII profiling, output intent capture, 5-gate LLM/SQL guardrails, and wizard draft review UI.
+  summary: Zero-PII profiling, Runtime Outbound PII Scanner & Redactor, output intent capture, 5-gate LLM/SQL guardrails with
+    anti-TOCTOU Backend Re-Validation Gate, and wizard draft review UI.
   owner: nhan
   state: ACTIVE
   trust_zone: EMLP_BACKEND_VERIFIER
@@ -26,19 +36,20 @@ nodes:
   - Owned exclusively by nhan; cross-branch imports from chau modules are forbidden.
 - id: cluster_chau_superset_embed
   type: cluster
-  title: Chau Branch - Superset Compiler, Embedded RLS & Drift Sync
-  summary: Deterministic Superset compilation, guest token RLS minting, Step 4 embedded view, and webhook drift sync.
+  title: Chau Branch - Superset 6.1.0 Compiler, Embedded RLS & Drift Sync
+  summary: Deterministic Superset 6.1.0 compilation (5 viz_types, aggregate paginated table, group_others_when_limit_reached=false),
+    Embed Publish Spec & guest token RLS minting, Step 4 embedded view, and 2-mode lifecycle drift sync.
   owner: chau
   state: ACTIVE
   trust_zone: SUPERSET_BI_ZONE
   data_classification: METADATA_ONLY
   code_paths: []
   security_invariants:
-  - Owned exclusively by chau; relies on frozen DashboardSpec contract rather than verifier internals.
+  - Owned exclusively by chau; relies on v1.1.0 DashboardSpec and EmbedPublishSpec contracts rather than verifier internals.
 - id: cluster_contracts
   type: cluster
-  title: Boundary JSON Schema Contracts
-  summary: Machine-verified boundary schemas separating verifier, LLM guardrails, and Superset BI zones.
+  title: Boundary JSON Schema Contracts v1.1.0 & Drift DDL
+  summary: Machine-verified Draft 2020-12 v1.1.0 boundary schemas and early Drift PSI/KS PostgreSQL DDL + mock seed contract.
   owner: shared
   state: ACTIVE
   trust_zone: LLM_BOUNDARY_ZERO_PII
@@ -49,7 +60,8 @@ nodes:
 - id: cluster_security_gates
   type: cluster
   title: Mandatory Security Gates
-  summary: Four enforceable security gates protecting Zero-PII, SQLGlot AST, Read-Only DB, and Superset RLS/CSP.
+  summary: Four enforceable security gates protecting Zero-PII + Outbound Redactor, SQLGlot AST + Anti-TOCTOU Re-Validation,
+    Read-Only DB, and Superset RLS/CSP.
   owner: shared
   state: ACTIVE
   trust_zone: EMLP_BACKEND_VERIFIER
@@ -59,8 +71,8 @@ nodes:
   - Every coding slice injects explicit security gate function signatures for connected gates.
 - id: cluster_verification_tests
   type: cluster
-  title: Verification Test Clusters (TC01-TC10)
-  summary: Three verification clusters mapping TC01..TC10 to modules, contracts, and security gates.
+  title: Verification Test Clusters (TC01-TC10 & Report v3 Round-Trip)
+  summary: Four verification clusters mapping TC01..TC10, Drift DDL contract checks, and PDF Report v3 JSON round-trip gate.
   owner: shared
   state: ACTIVE
   trust_zone: DEV_CONTROL_PLANE
@@ -71,7 +83,7 @@ nodes:
 - id: cluster_governance_control
   type: cluster
   title: Control Plane Governance & Mentor Feedback
-  summary: Immutable control plane core and Week 1 mentor alignment checklist.
+  summary: Immutable control plane core and Week 1 mentor alignment checklist synced to v3 audit findings.
   owner: shared
   state: ACTIVE
   trust_zone: DEV_CONTROL_PLANE
@@ -81,8 +93,9 @@ nodes:
   - Control plane definitions remain immutable unless unlocked via explicit human override.
 - id: mod_profiler_pii
   type: module
-  title: Zero-PII Dataset Profiler & Pandera Checks
-  summary: Profiles datasets locally inside verifier zone, drops PII fields, and emits metadata-only DataProfile.
+  title: Zero-PII Profiler & Outbound PII Redactor
+  summary: Emits 5-key DataProfile v1.1.0 with freshness and runs Runtime Outbound PII Scanner & Redactor over payload incl.
+    business_goal.
   owner: nhan
   state: ACTIVE
   trust_zone: EMLP_BACKEND_VERIFIER
@@ -91,13 +104,14 @@ nodes:
   - backend/verifier/profiler.py
   - backend/verifier/pandera_checks.py
   security_invariants:
-  - Never emit sample_values or raw row slices in DataProfile output.
-  - Never emit min or max statistics for string or categorical columns.
-  - Must satisfy gate_zero_pii before data crosses LLM_BOUNDARY_ZERO_PII.
+  - Emit strictly 5 keys/column (name, dtype, null_pct, distinct_count, is_pii_dropped=false); ban min, max, mean, sample_values.
+  - Run Runtime Outbound PII Scanner & Redactor across payload incl. output_intent.business_goal and set pii_scan_status.
+  - Satisfy gate_zero_pii before data crosses LLM_BOUNDARY_ZERO_PII.
 - id: mod_output_intent
   type: module
   title: Output Intent Schema & Wizard Step 2
-  summary: Captures and validates target dashboard layer (Feature Store, Model Prod, Business KPIs) and KPI goals.
+  summary: Captures and validates target dashboard layer (Feature Store, Model Prod, Business KPIs), KPI goals, pii_scan_status,
+    and deterministic layout_preset routing.
   owner: nhan
   state: ACTIVE
   trust_zone: EMLP_BACKEND_VERIFIER
@@ -106,12 +120,15 @@ nodes:
   - backend/verifier/intent_schema.py
   - frontend/wizard/Step2OutputIntent.tsx
   security_invariants:
-  - Validate dashboard_layer against strict enum [feature_store, model_prod, business_kpis].
+  - Validate dashboard_layer against strict enum [feature_store, model_prod, business_kpis] and pii_scan_status against [passed_clean,
+    redacted_clean].
   - Never accept tenant_id from client browser payloads.
 - id: mod_guardrails_5gates
   type: module
-  title: 5-Gate LLM & SQL Guardrails Engine
-  summary: Enforces schema, anti-Jinja, SQLGlot AST allowlist, EXPLAIN plan + LIMIT, and read-only DB guardrails.
+  title: 5-Gate LLM, SQL & Anti-TOCTOU Re-Validation Guardrails Engine
+  summary: Enforces v1.1.0 schema, anti-Jinja ({{ }}, {% %}), SQLGlot AST allowlist, EXPLAIN plan + LIMIT, Gate 4 thresholds
+    (pie<=5, bar<=10 no-others, aggregate paginated table), and post-Step-3 Backend Re-Validation Gate (re-running Gates 1-4
+    anti-TOCTOU).
   owner: nhan
   state: ACTIVE
   trust_zone: LLM_BOUNDARY_ZERO_PII
@@ -119,13 +136,18 @@ nodes:
   code_paths:
   - backend/decision_engine/guardrails.py
   security_invariants:
-  - Reject any DashboardSpec containing sqlExpression or Jinja delimiters {{ / }}.
-  - Allow SELECT-only AST queries against allowlisted tables with mandatory LIMIT <= 10000.
-  - Enforce READONLY_DB_ZONE role verification and EXPLAIN (FORMAT JSON) plan checks.
+  - Reject any DashboardSpec containing sqlExpression or Jinja delimiters {{ }}, {% %}, {#
+  - 'Enforce Gate 4 thresholds: pie <= 5, echarts_timeseries_bar row_limit <= 10 with order_desc=true and group_others_when_limit_reached=false
+    (Issue #46819), high-cardinality > 10000 routed to table (query_mode=aggregate, server_pagination=true, server_page_length
+    10..200).'
+  - Run Backend Re-Validation Gate (Gates 1-4) after Step 3 user draft approval before Superset compilation to block TOCTOU
+    tampering.
+  - Allow SELECT-only AST queries against allowlisted tables with mandatory LIMIT <= 10000 on READONLY_DB_ZONE roles.
 - id: mod_wizard_draft_review
   type: module
   title: Wizard Step 1 Input & Step 3 Draft Review
-  summary: Frontend dataset selection (Step 1) and human-in-the-loop DashboardSpec draft review (Step 3).
+  summary: Frontend dataset selection (Step 1) and human-in-the-loop DashboardSpec draft review (Step 3) supporting onboarding
+    and drift-triggered redrafting, followed by mandatory Backend Re-Validation Gate.
   owner: nhan
   state: ACTIVE
   trust_zone: EMLP_CLIENT
@@ -134,12 +156,15 @@ nodes:
   - frontend/wizard/Step1Input.tsx
   - frontend/wizard/Step3DraftReview.tsx
   security_invariants:
-  - Validate all requests and drafts with Zod schemas matching contracts/*.schema.json.
+  - Validate all requests and drafts with Zod schemas matching contracts/*.v1.1.0.schema.json (5 allowlisted viz_types only).
+  - Approved Step 3 drafts must always pass Backend Re-Validation Gate (Gates 1-4, anti-TOCTOU) before compilation.
   - Never transmit tenant_id from client; derive tenant server-side.
 - id: mod_superset_compiler
   type: module
-  title: Deterministic Superset Dashboard Compiler
-  summary: Compiles validated DashboardSpec JSON into safe Superset chart/dashboard templates without raw SQL expressions.
+  title: Deterministic Superset 6.1.0 Dashboard Compiler
+  summary: Compiles re-validated DashboardSpec v1.1.0 JSON into safe Superset 6.1.0 chart/dashboard templates (5 viz_types,
+    SIMPLE metrics, 12-col position_json, aggregate paginated table, group_others_when_limit_reached=false) and real SHA-256
+    spec/schema digests.
   owner: chau
   state: ACTIVE
   trust_zone: SUPERSET_BI_ZONE
@@ -148,12 +173,16 @@ nodes:
   - backend/superset_adapter/compiler.py
   - backend/superset_adapter/templates/**
   security_invariants:
-  - Only compile allowlisted viz_type values and structured {column, aggregate} metrics.
+  - Only compile 5 allowlisted viz_type values (big_number_total, echarts_timeseries_line, echarts_timeseries_bar, pie, table)
+    and structured SIMPLE {column, aggregate, label} metrics.
+  - Enforce pie row_limit <= 5, bar row_limit <= 10 with order_desc=true and group_others_when_limit_reached=false, and table
+    with query_mode=aggregate and server_pagination=true.
   - Never pass sqlExpression or raw Jinja templates to Superset.
 - id: mod_superset_embed_rls
   type: module
-  title: Superset Embedded Guest Token & RLS View
-  summary: Mints short-lived Superset guest tokens with mandatory username/RLS and renders Step 4 embedded dashboard.
+  title: Superset 6.1.0 Embed Publish Spec, Guest Token & RLS View
+  summary: Emits Contract 3 EmbedPublishSpec v1.1.0 with real SHA-256 hashes, mints short-lived Superset guest tokens (60..300s)
+    with mandatory username/RLS, and renders Step 4 embedded dashboard.
   owner: chau
   state: ACTIVE
   trust_zone: SUPERSET_BI_ZONE
@@ -162,13 +191,14 @@ nodes:
   - backend/superset_adapter/guest_token.py
   - frontend/wizard/Step4EmbeddedView.tsx
   security_invariants:
-  - Always pass non-empty guest_username to avoid Superset 5.0 empty-username RLS bypass.
-  - Restrict guest role to EMLP_EMBEDDED_GUEST (never Gamma) with TTL <= 300 seconds.
-  - Enforce TALISMAN_ENABLED=True narrow frame-ancestors CSP and same-root HTTPS.
+  - Always pass non-empty guest_username to avoid empty-username RLS bypass.
+  - Restrict guest role to EMLP_EMBEDDED_GUEST (never Gamma) with token_ttl_seconds in 60..300 and non-empty HTTPS allowed_domains.
+  - Enforce TALISMAN_ENABLED=True narrow frame-ancestors CSP, GLOBAL_ASYNC_QUERIES=False, and same-root HTTPS.
 - id: mod_webhook_drift
   type: module
-  title: Superset Webhook & Schema Drift Sync
-  summary: Detects metadata or dashboard drift between compiled DashboardSpec digests and Superset state.
+  title: Superset Webhook, Schema Drift & 2-Mode Lifecycle Sync
+  summary: Implements onboarding vs incremental_auto_refresh lifecycle refresh, reusing Approved Business KPIs Spec via approved_spec_hash
+    and triggering fallback + new draft only when Schema Drift breaks columns in column_snapshot.
   owner: chau
   state: ACTIVE
   trust_zone: SUPERSET_BI_ZONE
@@ -176,75 +206,106 @@ nodes:
   code_paths:
   - backend/superset_adapter/webhook_sync.py
   security_invariants:
-  - Verify digest integrity deterministically without logging secrets or raw PII.
+  - Compare approved_spec_hash and schema_snapshot_hash/column_snapshot deterministically without logging secrets or raw PII.
+  - In incremental_auto_refresh mode, reuse Approved Business KPIs Spec when schema is compatible and trigger fallback plus
+    new draft only on breaking Schema Drift.
+- id: mod_drift_ddl_contract
+  type: module
+  title: Early Drift PSI/KS DDL & Mock Seed Contract (PostgreSQL 15+)
+  summary: Shared PostgreSQL 15+ DDL and mock seed contract defining model_drift_metrics, feature_store_health, model_inference_logs,
+    biz_orders_raw (synthetic VN PII canaries), and security_barrier Curated Views to unblock parallel Week 3 work between
+    Nhan and Chau.
+  owner: shared
+  state: ACTIVE
+  trust_zone: READONLY_DB_ZONE
+  data_classification: RESTRICTED_PII
+  code_paths:
+  - db/migrations/001_drift_and_seed_contract.sql
+  security_invariants:
+  - Curated views use security_barrier=true (Pattern A) and strictly exclude customer_full_name, customer_email, customer_phone_vn,
+    and customer_cccd from biz_orders_raw.
+  - Seed data uses synthetic RFC-2606 @example.com emails and synthetic VN canaries across 2 tenants (tenant_a, tenant_b),
+    5 region_code values, >10,000 product_sku values (TC04), and 3 drift scenarios (stable, warning, critical).
 - id: contract_data_profile
   type: contract
-  title: 'Contract: Zero-PII DataProfile Schema'
-  summary: Boundary schema defining metadata-only dataset profiles between verifier and LLM decision engine.
+  title: 'Contract 1: Zero-PII DataProfile Schema v1.1.0'
+  summary: Draft 2020-12 boundary schema enforcing freshness block, output_intent.pii_scan_status, and strict 5-key columns
+    (no min/max/mean/sample_values).
   owner: nhan
   state: ACTIVE
   trust_zone: LLM_BOUNDARY_ZERO_PII
   data_classification: METADATA_ONLY
   code_paths:
-  - contracts/data_profile.schema.json
-  - contracts/examples/data_profile_sample.json
-  schema_file: contracts/data_profile.schema.json
-  schema_sha256: 6472489da21a5de08c4c771fb9af64221bc95c9980011df6f712886ec9488bf0
-  example_file: contracts/examples/data_profile_sample.json
+  - contracts/data_profile.v1.1.0.schema.json
+  - contracts/examples/data_profile.v1.1.0.example.json
+  schema_file: contracts/data_profile.v1.1.0.schema.json
+  schema_sha256: f3f329933163ff6bf321d89d9b3f12a8ab4d234385983dfba34d9ff91f006402
+  example_file: contracts/examples/data_profile.v1.1.0.example.json
   security_invariants:
-  - Explicitly bans sample_values and bans min/max on string/categorical columns.
+  - additionalProperties=false; requires freshness block and output_intent.pii_scan_status (passed_clean | redacted_clean).
+  - Each column permits strictly 5 keys (name, dtype, null_pct in 0.0..100.0, distinct_count, is_pii_dropped=false); strictly
+    bans min, max, mean, and sample_values.
 - id: contract_dashboard_spec
   type: contract
-  title: 'Contract: Safe DashboardSpec Schema'
-  summary: Boundary schema defining declarative dashboards between guardrails engine and Superset compiler.
+  title: 'Contract 2: Safe DashboardSpec Schema v1.1.0'
+  summary: Draft 2020-12 declarative dashboard schema enforcing freshness_warning, 5 Superset 6.1.0 viz_types, allOf pie/bar/table
+    rules, SIMPLE metrics only, and anti-Jinja {{ }}/{% %} regex.
   owner: nhan
   state: ACTIVE
   trust_zone: LLM_BOUNDARY_ZERO_PII
   data_classification: METADATA_ONLY
   code_paths:
-  - contracts/dashboard_spec.schema.json
-  - contracts/examples/dashboard_spec_sample.json
-  schema_file: contracts/dashboard_spec.schema.json
-  schema_sha256: 974019c03a78357ca016cdf57e169632514224d8fd95bc8a11e6e88c48028001
-  example_file: contracts/examples/dashboard_spec_sample.json
+  - contracts/dashboard_spec.v1.1.0.schema.json
+  - contracts/examples/dashboard_spec.v1.1.0.example.json
+  schema_file: contracts/dashboard_spec.v1.1.0.schema.json
+  schema_sha256: f88d7dda29e69595e1b3a48a9b917936b9c6e60c6120d88d2d5f7798dfe067b1
+  example_file: contracts/examples/dashboard_spec.v1.1.0.example.json
   security_invariants:
-  - Enforces safe viz_type enum, structured {column, aggregate} metrics, no sqlExpression, and anti-Jinja regex.
+  - Enforces freshness_warning, 5 viz_types only (big_number_total, echarts_timeseries_line, echarts_timeseries_bar, pie,
+    table), and allOf constraints (pie<=5, bar<=10 with order_desc=true and group_others_when_limit_reached=false, table with
+    query_mode=aggregate, server_pagination=true, server_page_length 10..200).
+  - Enforces SIMPLE {column, aggregate, label} metrics only, bans sqlExpression, and blocks Jinja {{ }} and {% %}.
 - id: contract_embedded_token
   type: contract
-  title: 'Contract: Embedded Guest Response Schema'
-  summary: Boundary schema defining Superset embedded configuration and guest token metadata for Step 4.
+  title: 'Contract 3: Superset Embed Publish Spec Schema v1.1.0'
+  summary: Draft 2020-12 publish and drift-tracking schema defining Superset 6.1.0 embed configuration, EMLP_EMBEDDED_GUEST
+    role, 60..300s TTL, HTTPS allowed_domains, and real SHA-256 spec/schema hashes.
   owner: chau
   state: ACTIVE
   trust_zone: SUPERSET_BI_ZONE
   data_classification: CREDENTIALS
   code_paths:
-  - contracts/embedded_response.schema.json
-  - contracts/examples/embedded_response_sample.json
-  schema_file: contracts/embedded_response.schema.json
-  schema_sha256: 062054e436cd1fba3950b0f91d1a1fbdc63d1fe558ddbb7c550db8ab97df3543
-  example_file: contracts/examples/embedded_response_sample.json
+  - contracts/embed_publish_spec.v1.1.0.schema.json
+  - contracts/examples/embed_publish_spec.v1.1.0.example.json
+  schema_file: contracts/embed_publish_spec.v1.1.0.schema.json
+  schema_sha256: 6e531b992338d251f7fbb328f8e638947d6d336228e43b6ab514c4910e41cc22
+  example_file: contracts/examples/embed_publish_spec.v1.1.0.example.json
   security_invariants:
-  - 'Requires embedded_uuid, HTTPS superset_domain, guest_token_ttl_seconds <= 300, rls_enforced: true, and non-empty guest_username.'
+  - Requires schema_version 1.1.0, dashboard_id, dashboard_slug, dashboard_layer, embedded_uuid, dataset_pk, dataset_id, rls_tenant_column,
+    non-empty HTTPS allowed_domains, guest_role_name=EMLP_EMBEDDED_GUEST, token_ttl_seconds 60..300, real SHA-256 approved_spec_hash
+    and schema_snapshot_hash, column_snapshot, and published_at.
 - id: gate_zero_pii
   type: security_gate
-  title: 'Security Gate: Zero-PII LLM Boundary'
-  summary: Blocks raw rows, sample_values, and string min/max leaks before leaving EMLP_BACKEND_VERIFIER.
+  title: 'Security Gate: Zero-PII & Outbound Redactor'
+  summary: Enforces 5-key DataProfile v1.1.0 and Runtime Outbound PII Scanner & Redactor (incl. business_goal).
   owner: nhan
   state: ACTIVE
   trust_zone: LLM_BOUNDARY_ZERO_PII
   data_classification: RESTRICTED_PII
   code_paths: []
   security_invariants:
-  - Reject sample_values, raw_rows, and string/categorical min/max keys.
-  - Validate output against contracts/data_profile.schema.json before LLM handoff.
+  - Ban min/max/mean/sample_values; validate against contracts/data_profile.v1.1.0.schema.json.
+  - Scan/redact outbound payload incl. output_intent.business_goal and set pii_scan_status.
   gate_signatures:
-  - 'def strip_pii_and_profile(dataset_id: str, raw_columns: list[dict[str, object]], output_intent: dict[str, object]) ->
-    dict[str, object]: ...'
+  - 'def strip_pii_and_profile(dataset_id: str, raw_columns: list[dict[str, object]], output_intent: dict[str, object], ...)
+    -> dict[str, object]: ...'
+  - 'def scan_and_redact_outbound_payload(payload: dict[str, Any]) -> tuple[dict[str, Any], list[str]]: ...'
   - 'def assert_zero_pii_payload(profile_payload: dict[str, object]) -> None: ...'
 - id: gate_sqlglot_ast
   type: security_gate
-  title: 'Security Gate: SQLGlot AST & Anti-Jinja Allowlist'
-  summary: Ensures SELECT-only SQL AST on allowlisted tables and blocks sqlExpression and Jinja injection.
+  title: 'Security Gate: SQLGlot AST, Anti-Jinja & Anti-TOCTOU Re-Validation'
+  summary: Ensures SELECT-only SQL AST on allowlisted tables, blocks sqlExpression and Jinja {{ }}/{% %}, enforces Gate 4
+    thresholds (pie<=5, bar<=10 no-others, aggregate paginated table), and re-runs Gates 1-4 after Step 3 approval.
   owner: nhan
   state: ACTIVE
   trust_zone: LLM_BOUNDARY_ZERO_PII
@@ -252,45 +313,60 @@ nodes:
   code_paths: []
   security_invariants:
   - Reject DDL/DML/stacked statements via AST allowlist.
-  - Reject sqlExpression properties and {{ / }} Jinja tokens anywhere in DashboardSpec.
+  - Reject sqlExpression properties and {{ }}, {% %}, {#
+  - Re-run Gates 1-4 via Backend Re-Validation Gate after Step 3 approval (anti-TOCTOU).
   gate_signatures:
   - 'def validate_sql_ast_allowlist(sql: str, allowed_tables: frozenset[str], dialect: str = ''postgres'') -> str: ...'
-  - 'def reject_jinja_and_raw_sql_expr(dashboard_spec: dict[str, object]) -> None: ...'
+  - 'def reject_jinja_and_raw_sql_expr(dashboard_spec: dict[str, Any]) -> None: ...'
+  - 'def enforce_viz_cardinality_guardrail(viz_type: str, distinct_count: int) -> dict[str, object]: ...'
+  - 'def revalidate_approved_spec_gates_1_to_4(dashboard_spec: dict[str, Any], column_cardinalities: dict[str, int], compiled_sqls:
+    list[str], allowed_tables: frozenset[str], connection_role: str = ''emlp_ro_bi'', max_rows: int = 10000, statement_timeout_ms:
+    int = 15000) -> dict[str, object]: ...'
 - id: gate_readonly_db
   type: security_gate
   title: 'Security Gate: Read-Only DB & EXPLAIN + LIMIT'
-  summary: Enforces read-only database roles and bounded EXPLAIN (FORMAT JSON) execution plans with row LIMIT.
+  summary: Enforces read-only database roles, security_barrier Curated Views, and bounded EXPLAIN (FORMAT JSON) execution
+    plans with row LIMIT.
   owner: shared
   state: ACTIVE
   trust_zone: READONLY_DB_ZONE
   data_classification: METADATA_ONLY
   code_paths: []
   security_invariants:
-  - Database connections for BI/verifier queries must use a dedicated read-only role.
+  - Database connections for BI/verifier queries must use a dedicated read-only role reading only security_barrier Curated
+    Views.
   - Every generated query must pass EXPLAIN (FORMAT JSON) cost check and enforce LIMIT <= 10000.
   gate_signatures:
-  - 'def verify_readonly_explain_plan(sql: str, max_rows: int = 10000) -> dict[str, object]: ...'
+  - 'def verify_readonly_explain_plan(sql: str, max_rows: int = 10000, statement_timeout_ms: int = 15000) -> dict[str, object]:
+    ...'
   - 'def assert_readonly_db_session(connection_role: str) -> None: ...'
 - id: gate_rls_csp_embed
   type: security_gate
-  title: 'Security Gate: Superset RLS, Guest Role & CSP Embed'
-  summary: Enforces Superset >= 5.0/6.0 non-empty guest_username, EMLP_EMBEDDED_GUEST role, TTL <= 300s, and narrow CSP frame-ancestors.
+  title: 'Security Gate: Superset 6.1.0 RLS, Guest Role & CSP Embed'
+  summary: Enforces Superset >= 6.0.0 (recommended 6.1.0) EmbedPublishSpec v1.1.0, non-empty guest_username, EMLP_EMBEDDED_GUEST
+    role, TTL 60..300s, non-empty HTTPS allowed_domains, and narrow CSP frame-ancestors.
   owner: chau
   state: ACTIVE
   trust_zone: SUPERSET_BI_ZONE
   data_classification: CREDENTIALS
   code_paths: []
   security_invariants:
-  - Require non-empty guest_username, rls_enforced=True, TTL <= 300s, and EMLP_EMBEDDED_GUEST role.
+  - Require non-empty guest_username, rls_enforced=True, TTL 60..300s, non-empty HTTPS allowed_domains, and EMLP_EMBEDDED_GUEST
+    role.
   - Disable GLOBAL_ASYNC_QUERIES, enable TALISMAN_ENABLED=True with narrow frame-ancestors, use same-root HTTPS.
   gate_signatures:
+  - 'def build_embed_publish_spec(*, dashboard_id: int, dashboard_slug: str, dashboard_layer: str, embedded_uuid: str, dataset_pk:
+    int, dataset_id: str, rls_tenant_column: str, allowed_domains: list[str], approved_spec: dict[str, Any], column_snapshot:
+    list[dict[str, str]], token_ttl_seconds: int = 300, guest_role_name: str = ''EMLP_EMBEDDED_GUEST'', published_at: str
+    | None = None) -> dict[str, object]: ...'
   - 'def mint_superset_guest_token(embedded_uuid: str, superset_domain: str, guest_username: str, rls_clauses: list[dict[str,
-    str]], ttl_seconds: int = 300, guest_role: str = ''EMLP_EMBEDDED_GUEST'') -> dict[str, object]: ...'
+    object]], ttl_seconds: int = 300, guest_role: str = ''EMLP_EMBEDDED_GUEST'') -> dict[str, object]: ...'
   - 'def build_embed_csp_headers(allowed_frame_ancestors: tuple[str, ...]) -> dict[str, str]: ...'
 - id: tc_cluster_verifier_pii
   type: test_case
-  title: 'Test Cluster TC01-TC03: Verifier, Zero-PII & Output Intent'
-  summary: Verifies TC01 (Zero-PII profile), TC02 (3-layer OutputIntent), and TC03 (Pandera/metadata checks).
+  title: 'Test Cluster TC01-TC03 & TC07a/b: Verifier, Zero-PII & Outbound Redactor'
+  summary: Verifies Contract 1 v1.1.0 (freshness, pii_scan_status, strict 5-key columns banning min/max/mean/sample_values),
+    OutputIntent 3 layers, and Runtime Outbound PII Scanner & Redactor.
   owner: nhan
   state: ACTIVE
   trust_zone: EMLP_BACKEND_VERIFIER
@@ -298,16 +374,16 @@ nodes:
   code_paths:
   - tests/test_tc01_tc03_verifier_pii.py
   security_invariants:
-  - Must negatively test sample_values rejection and string min/max rejection.
+  - Must negatively test min/max/mean/sample_values rejection and outbound PII redaction in business_goal.
   test_ids:
   - TC01
   - TC02
   - TC03
 - id: tc_cluster_guardrails_ast
   type: test_case
-  title: 'Test Cluster TC04-TC07: Guardrails, Anti-Jinja & Read-Only DB'
-  summary: Verifies TC04 (DashboardSpec schema), TC05 (sqlExpression/Jinja ban), TC06 (SQLGlot AST), and TC07 (Read-Only DB
-    + EXPLAIN/LIMIT).
+  title: 'Test Cluster TC04-TC07: Guardrails, Anti-Jinja, Anti-TOCTOU & Read-Only DB'
+  summary: Verifies Contract 2 v1.1.0 (5 viz_types, allOf pie<=5 / bar<=10 no-others / aggregate paginated table), anti-Jinja
+    {{ }}/{% %}, Backend Re-Validation Gate anti-TOCTOU, SQLGlot AST, and Read-Only DB.
   owner: nhan
   state: ACTIVE
   trust_zone: LLM_BOUNDARY_ZERO_PII
@@ -315,7 +391,8 @@ nodes:
   code_paths:
   - tests/test_tc04_tc07_guardrails_ast.py
   security_invariants:
-  - Must negatively test Jinja injection, sqlExpression, DDL/DML SQL, and write DB roles.
+  - Must negatively test Jinja {{ }}/{% %}, sqlExpression, pie>5, bar group_others=true, table raw mode, TOCTOU tampering,
+    DDL/DML SQL, and write DB roles.
   test_ids:
   - TC04
   - TC05
@@ -323,8 +400,9 @@ nodes:
   - TC07
 - id: tc_cluster_superset_embed_drift
   type: test_case
-  title: 'Test Cluster TC08-TC10: Superset Compiler, RLS Embed & Drift'
-  summary: Verifies TC08 (deterministic compilation), TC09 (RLS guest token & CSP), and TC10 (webhook drift sync).
+  title: 'Test Cluster TC08-TC10: Superset 6.1.0 Compiler, Contract 3 Embed & 2-Mode Drift'
+  summary: Verifies deterministic compilation (5 viz_types), Contract 3 EmbedPublishSpec v1.1.0 with real SHA-256 hashes,
+    RLS guest token (60..300s) & CSP, and 2-mode lifecycle drift sync (onboarding / incremental_auto_refresh).
   owner: chau
   state: ACTIVE
   trust_zone: SUPERSET_BI_ZONE
@@ -332,44 +410,68 @@ nodes:
   code_paths:
   - tests/test_tc08_tc10_superset_embed.py
   security_invariants:
-  - Must negatively test empty guest_username, TTL > 300s, Gamma role, and rls_enforced=False.
+  - Must negatively test empty guest_username, TTL outside 60..300s, Gamma role, HTTP/wildcard allowed_domains, and breaking
+    Schema Drift fallback.
   test_ids:
   - TC08
   - TC09
   - TC10
+- id: tc_cluster_report_v3_and_ddl
+  type: test_case
+  title: 'Test Cluster: Report v3 PDF Round-Trip & Drift DDL Verification'
+  summary: Verifies PDF Report v3 via pdfminer.high_level.extract_text (100% json.loads round-trip on all 3 v1.1.0 contracts,
+    0 banned v2 strings) and Drift PSI/KS SQL DDL + seed contract invariants.
+  owner: shared
+  state: ACTIVE
+  trust_zone: DEV_CONTROL_PLANE
+  data_classification: PUBLIC
+  code_paths:
+  - tests/test_report_v3_pdf.py
+  security_invariants:
+  - Must verify 100% round-trip JSON parsing from generated PDF and 0 occurrences of legacy v2 banned strings.
 - id: fb_mentor_w1
   type: feedback_item
-  title: Mentor Week 1 Checklist - Nguyen Tuan Kiet
-  summary: Week 1 feedback checklist from mentor Nguyen Tuan Kiet covering architecture clarity, documentation precision,
-    and security boundaries.
+  title: Mentor Week 1 & VAR Audit v3 Checklist - Nguyen Tuan Kiet
+  summary: Week 1 mentor alignment checklist plus Phase 0.5 VAR technical audit v3 remediation items.
   owner: shared
   state: ACTIVE
   trust_zone: DEV_CONTROL_PLANE
   data_classification: PUBLIC
   code_paths: []
   security_invariants:
-  - Keep mentor-facing docs concise in plain Vietnamese with verified VisEval and DracoGPT citations.
+  - Keep mentor-facing docs concise in plain Vietnamese with verified VisEval and DracoGPT citations and transparent Unit/Contract
+    vs STG E2E boundaries.
   checklist:
   - id: W1-01
-    item: 'Clarify 3-layer EMLP-P05 dashboard scope: Feature Store, Model Prod, and Business KPIs.'
-    status: IN_PROGRESS
+    item: 'Clarify 3-layer EMLP-P05 dashboard scope: Feature Store, Model Prod, and Business KPIs across 2 lifecycle modes
+      (onboarding & incremental_auto_refresh).'
+    status: DONE
   - id: W1-02
-    item: Enforce explicit boundary contracts separating Nhan (verifier/guardrails/Steps 1-3) and Chau (Superset/embed/Step
+    item: Enforce explicit v1.1.0 boundary contracts separating Nhan (verifier/guardrails/Steps 1-3) and Chau (Superset 6.1.0/embed/Step
       4).
     status: DONE
   - id: W1-03
-    item: 'Preserve exact literature citations in mentor docs: VisEval (24.73% = 3.29% invalid + 21.44% illegal) and DracoGPT
-      (design biases; do not claim JSON beats code).'
+    item: 'Preserve exact literature citations in mentor docs: VisEval (75.27% pass rate; 24.73% = 3.29% invalid + 21.44%
+      illegal) and DracoGPT (design biases; do not claim JSON beats code).'
     status: DONE
   - id: W1-04
-    item: Prove Zero-PII LLM boundary and Superset 5.0+ non-empty guest_username RLS protection via automated tests TC01..TC10.
-    status: IN_PROGRESS
+    item: Prove Zero-PII 5-key DataProfile + Outbound PII Redactor, Backend Re-Validation Gate (anti-TOCTOU), pie <= 5, bar
+      Top-10 group_others=false, aggregate paginated table, and Contract 3 SHA-256 hashes via Unit/Contract tests.
+    status: DONE
+  - id: W1-05
+    item: Confirm 2-member ownership split (Nhan + Chau) with mentor Nguyen Tuan Kiet, including Business KPIs dashboard owner,
+      drift batch job owner, and manual baseline timing protocol.
+    status: OPEN
+  - id: W1-06
+    item: Freeze early Drift PSI/KS DDL + mock seed contract (001_drift_and_seed_contract.sql) and automated Report v3 PDF
+      round-trip verification gate.
+    status: DONE
 - id: control_plane_core
   type: module
   title: Control Plane Core (Immutable Security & Governance)
   summary: Hard-locked governance policies, Antigravity rules/skills, CLI orchestrator, pre-commit, and CI security workflow.
   owner: shared
-  state: IMMUTABLE_FROZEN
+  state: ACTIVE
   trust_zone: DEV_CONTROL_PLANE
   data_classification: PUBLIC
   code_paths:
@@ -431,6 +533,9 @@ tree_edges:
 - from: cluster_contracts
   to: contract_embedded_token
   type: decomposes_into
+- from: cluster_contracts
+  to: mod_drift_ddl_contract
+  type: decomposes_into
 - from: cluster_security_gates
   to: gate_zero_pii
   type: decomposes_into
@@ -452,6 +557,9 @@ tree_edges:
 - from: cluster_verification_tests
   to: tc_cluster_superset_embed_drift
   type: decomposes_into
+- from: cluster_verification_tests
+  to: tc_cluster_report_v3_and_ddl
+  type: decomposes_into
 - from: cluster_governance_control
   to: fb_mentor_w1
   type: decomposes_into
@@ -466,49 +574,56 @@ dependency_edges:
 - from: mod_profiler_pii
   to: mod_output_intent
   type: depends_on
-  note: Profiler validates OutputIntent schema before emitting DataProfile.
+  note: Profiler validates OutputIntent schema and runs Outbound PII Scanner & Redactor before emitting DataProfile v1.1.0.
 - from: mod_profiler_pii
   to: contract_data_profile
   type: produces
-  note: Emits metadata-only Zero-PII DataProfile JSON.
+  note: Emits strict 5-key Zero-PII DataProfile v1.1.0 JSON with freshness and pii_scan_status.
 - from: mod_guardrails_5gates
   to: contract_data_profile
   type: consumes
-  note: Consumes validated DataProfile without raw PII.
+  note: Consumes validated DataProfile v1.1.0 without raw PII or value stats.
 - from: mod_guardrails_5gates
   to: contract_dashboard_spec
   type: produces
-  note: Produces safe validated DashboardSpec JSON.
+  note: Produces safe validated DashboardSpec v1.1.0 JSON and re-validates Gates 1-4 after Step 3 approval (anti-TOCTOU).
 - from: mod_wizard_draft_review
   to: contract_dashboard_spec
   type: consumes
-  note: Displays DashboardSpec draft in Step 3 for human review.
+  note: Displays DashboardSpec v1.1.0 draft in Step 3 for human review before Backend Re-Validation Gate.
 - from: mod_superset_compiler
   to: contract_dashboard_spec
   type: consumes
-  note: Compiles approved DashboardSpec JSON into Superset templates.
+  note: Compiles re-validated DashboardSpec v1.1.0 JSON into Superset 6.1.0 templates.
 - from: mod_superset_embed_rls
   to: mod_superset_compiler
   type: depends_on
-  note: Embeds compiled Superset dashboard UUID.
+  note: Embeds compiled Superset dashboard UUID and uses canonical SHA-256 digest helpers.
 - from: mod_superset_embed_rls
   to: contract_embedded_token
   type: produces
-  note: Returns embedded response metadata with RLS and TTL <= 300s.
+  note: Produces Contract 3 EmbedPublishSpec v1.1.0 with real SHA-256 hashes, HTTPS allowed_domains, and TTL 60..300s.
 - from: mod_webhook_drift
   to: mod_superset_compiler
   type: depends_on
-  note: Uses compiler digest helpers to compare Superset state.
+  note: Uses compiler digest helpers to evaluate onboarding and incremental_auto_refresh drift state.
 - from: mod_webhook_drift
   to: contract_dashboard_spec
   type: consumes
-  note: Detects drift against canonical DashboardSpec.
+  note: Verifies approved_spec_hash against canonical DashboardSpec v1.1.0.
+- from: mod_webhook_drift
+  to: contract_embedded_token
+  type: consumes
+  note: Reads approved_spec_hash, schema_snapshot_hash, and column_snapshot for incremental_auto_refresh drift detection.
 - from: gate_zero_pii
   to: mod_profiler_pii
   type: enforces
 - from: gate_zero_pii
   to: contract_data_profile
   type: enforces
+- from: gate_zero_pii
+  to: mod_drift_ddl_contract
+  type: enforces
 - from: gate_sqlglot_ast
   to: mod_guardrails_5gates
   type: enforces
@@ -520,6 +635,9 @@ dependency_edges:
   type: enforces
 - from: gate_readonly_db
   to: mod_superset_compiler
+  type: enforces
+- from: gate_readonly_db
+  to: mod_drift_ddl_contract
   type: enforces
 - from: gate_rls_csp_embed
   to: mod_superset_embed_rls
@@ -571,6 +689,18 @@ dependency_edges:
   type: verifies
 - from: tc_cluster_superset_embed_drift
   to: gate_rls_csp_embed
+  type: verifies
+- from: tc_cluster_report_v3_and_ddl
+  to: mod_drift_ddl_contract
+  type: verifies
+- from: tc_cluster_report_v3_and_ddl
+  to: contract_data_profile
+  type: verifies
+- from: tc_cluster_report_v3_and_ddl
+  to: contract_dashboard_spec
+  type: verifies
+- from: tc_cluster_report_v3_and_ddl
+  to: contract_embedded_token
   type: verifies
 - from: fb_mentor_w1
   to: root_e2e_output

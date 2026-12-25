@@ -24,7 +24,14 @@ repos:
 
       - id: bandit-sast
         name: Bandit Python SAST
-        entry: bandit -c pyproject.toml -ll -r backend tools
+        entry: bandit -c pyproject.toml -ll -r backend tools scripts
         language: system
         types: [python]
+        pass_filenames: false
+
+      - id: build-report-v3-pdf
+        name: EMLP-P05 Report v3 PDF Schema Gate
+        entry: python scripts/build_report_v3_pdf.py
+        language: system
+        files: ^(docs/report_v3/|contracts/|scripts/build_report_v3_pdf\.py)
         pass_filenames: false

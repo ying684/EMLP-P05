@@ -17,6 +17,7 @@ def _copy_workspace(dst: Path) -> Path:
     for rel in (
         "arch",
         "contracts",
+        "db",
         "backend",
         "frontend",
         "tests",
@@ -84,7 +85,7 @@ def test_freeze_unfreeze_and_guard_in_committed_git_repo(tmp_path: Path) -> None
     assert arch_cli.main(["--root", str(repo), "freeze", "contract_data_profile"]) == 0
 
     # Tamper with frozen contract schema -> guard fails on BOTH locked path & SHA-256
-    schema_file = repo / "contracts" / "data_profile.schema.json"
+    schema_file = repo / "contracts" / "data_profile.v1.1.0.schema.json"
     original_bytes = schema_file.read_bytes()
     schema_file.write_bytes(original_bytes + b" ")
     assert arch_cli.main(["--root", str(repo), "guard"]) == 1
@@ -166,7 +167,7 @@ def test_slice_coder_reviewer_and_secret_blocking(tmp_path: Path) -> None:
     pack_text = (repo / out_rel).read_text(encoding="utf-8")
     assert "<untrusted_workspace_data>" in pack_text
     assert "</untrusted_workspace_data>" in pack_text
-    assert "contracts/data_profile.schema.json" in pack_text
+    assert "contracts/data_profile.v1.1.0.schema.json" in pack_text
     assert "strip_pii_and_profile" in pack_text
     assert "compile_dashboard_spec" not in pack_text
     assert (len(pack_text) + 3) // 4 < 3500

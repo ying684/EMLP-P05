@@ -1,6 +1,6 @@
 /**
- * Phase 0 stub (owner: chau) - Wizard Step 4: Superset Embedded View.
- * Consumes contracts/embedded_response.schema.json with rls_enforced=true and TTL <= 300s.
+ * Wizard Step 4 (owner: chau) - Superset Embedded View.
+ * Consumes contracts/embed_publish_spec.v1.1.0.schema.json with EMLP_EMBEDDED_GUEST role and TTL 60..300s.
  * Never transmits tenant_id from the browser client.
  */
 

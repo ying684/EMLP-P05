@@ -20,6 +20,8 @@ dev = [
     "bandit==1.9.4",
     "pip-audit==2.10.1",
     "httpx==0.29.0",
+    "reportlab==5.2.0",
+    "pdfminer.six==20260107",
 ]
 
 [project.scripts]
@@ -36,4 +38,4 @@ addopts = "-q"
 
 [tool.bandit]
 exclude_dirs = [".venv", "tests"]
-targets = ["backend", "tools"]
+targets = ["backend", "tools", "scripts"]
