@@ -138,6 +138,11 @@ def load_and_validate_contracts(repo_root: Path) -> dict[str, dict[str, Any]]:
     return validated
 
 
+VIETNAMESE_REQUIRED_CODEPOINTS: tuple[int, ...] = tuple(
+    ord(ch) for ch in "ảấầẩẫắằẳẵẻếềểễệỉỏốồổỗộớờởỡợủứừửữựỳỷỹỵđĐ"
+)
+
+
 def _find_first_existing(candidates: list[Path]) -> Path | None:
     for path in candidates:
         if path.is_file():
@@ -145,8 +150,15 @@ def _find_first_existing(candidates: list[Path]) -> Path | None:
     return None
 
 
+def _supports_vietnamese_glyphs(font_path: Path) -> bool:
+    """Verify a TrueType font contains full Vietnamese Latin Extended Additional glyphs."""
+    probe = TTFont("_probe_vi", str(font_path))
+    cmap = probe.face.charToGlyph
+    return all(cp in cmap for cp in VIETNAMESE_REQUIRED_CODEPOINTS)
+
+
 def register_vietnamese_unicode_fonts() -> dict[str, str]:
-    """Register Unicode Vietnamese sans + monospace TrueType fonts (DejaVu/Noto preferred, Windows fallback)."""
+    """Register Unicode Vietnamese sans + monospace TrueType fonts (verifying full Vietnamese cmap)."""
     extra_dirs: list[Path] = []
     env_dir = os.environ.get("EMLP_PDF_FONT_DIR")
     if env_dir:
@@ -170,8 +182,8 @@ def register_vietnamese_unicode_fonts() -> dict[str, str]:
         ("segoeui.ttf", "segoeuib.ttf", "segoeuii.ttf", "segoeuiz.ttf"),
     ]
     mono_families = [
-        ("DejaVuSansMono.ttf", "DejaVuSansMono-Bold.ttf"),
         ("NotoSansMono-Regular.ttf", "NotoSansMono-Bold.ttf"),
+        ("DejaVuSansMono.ttf", "DejaVuSansMono-Bold.ttf"),
         ("consola.ttf", "consolab.ttf"),
         ("cour.ttf", "courbd.ttf"),
     ]
@@ -179,7 +191,7 @@ def register_vietnamese_unicode_fonts() -> dict[str, str]:
     sans_paths: tuple[Path, Path, Path, Path] | None = None
     for reg, bold, italic, bi in sans_families:
         reg_p = _find_first_existing([d / reg for d in search_dirs])
-        if reg_p is not None:
+        if reg_p is not None and _supports_vietnamese_glyphs(reg_p):
             bold_p = _find_first_existing([d / bold for d in search_dirs]) or reg_p
             italic_p = _find_first_existing([d / italic for d in search_dirs]) or reg_p
             bi_p = _find_first_existing([d / bi for d in search_dirs]) or bold_p
@@ -189,15 +201,18 @@ def register_vietnamese_unicode_fonts() -> dict[str, str]:
     mono_paths: tuple[Path, Path] | None = None
     for reg, bold in mono_families:
         reg_p = _find_first_existing([d / reg for d in search_dirs])
-        if reg_p is not None:
+        if reg_p is not None and _supports_vietnamese_glyphs(reg_p):
             bold_p = _find_first_existing([d / bold for d in search_dirs]) or reg_p
             mono_paths = (reg_p, bold_p)
             break
 
-    if sans_paths is None or mono_paths is None:
+    if sans_paths is None:
         raise FileNotFoundError(
-            "Could not locate Unicode Vietnamese TrueType fonts (DejaVuSans/NotoSans/Arial + Mono)."
+            "Could not locate Unicode Vietnamese TrueType sans font (DejaVuSans/NotoSans/Arial)."
         )
+    if mono_paths is None:
+        # Fallback to verified full-Vietnamese sans font (e.g., DejaVuSans on Linux where DejaVuSansMono lacks U+1EA2..U+1EF9)
+        mono_paths = (sans_paths[0], sans_paths[1])
 
     pdfmetrics.registerFont(TTFont(FONT_SANS, str(sans_paths[0])))
     pdfmetrics.registerFont(TTFont(FONT_SANS_BOLD, str(sans_paths[1])))
