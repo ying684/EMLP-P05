@@ -226,6 +226,166 @@ nodes:
     and customer_cccd from biz_orders_raw.
   - Seed data uses synthetic RFC-2606 @example.com emails and synthetic VN canaries across 2 tenants (tenant_a, tenant_b),
     5 region_code values, >10,000 product_sku values (TC04), and 3 drift scenarios (stable, warning, critical).
+- id: mod_pg_hardened_ro_grants
+  type: module
+  title: PostgreSQL 15+ Hardened emlp_ro_bi Role & Grants (002)
+  summary: Idempotent PostgreSQL 15+ migration creating least-privilege emlp_ro_bi role (timeouts, connection limit, zero
+    raw table access, 4 curated views only, pg_proc SECURITY DEFINER audit & PUBLIC execute revocation).
+  owner: chau
+  state: ACTIVE
+  trust_zone: READONLY_DB_ZONE
+  data_classification: RESTRICTED_PII
+  code_paths:
+  - db/migrations/002_hardened_ro_role_and_grants.sql
+  security_invariants:
+  - Never grant pg_read_all_data or direct SELECT on raw tables to emlp_ro_bi; grant SELECT strictly on the 4 security_barrier
+    Curated Views.
+  - Enforce statement_timeout=15s, lock_timeout=2s, CONNECTION LIMIT 20, and revoke PUBLIC execute on unnecessary SECURITY
+    DEFINER functions and default privileges.
+- id: mod_infra_docker_stack
+  type: module
+  title: Hardened Local Docker Compose Stack (Superset 6.1.0, PG 15, Redis 7)
+  summary: Pinned Docker Compose stack running apache/superset:6.1.0, postgres:15-alpine, and redis:7-alpine with healthchecks
+    and environment-driven secret injection.
+  owner: chau
+  state: ACTIVE
+  trust_zone: SUPERSET_BI_ZONE
+  data_classification: METADATA_ONLY
+  code_paths:
+  - infra/docker-compose.yml
+  security_invariants:
+  - Pin exact image tags (apache/superset:6.1.0, postgres:15-alpine, redis:7-alpine) with healthchecks and no hardcoded production
+    secrets.
+  - Allow local HTTP testing only via explicit SUPERSET_FORCE_HTTPS=false while keeping WTF_CSRF_ENABLED=True and TALISMAN_ENABLED=True.
+- id: mod_superset_hardened_config
+  type: module
+  title: Apache Superset 6.1.0 Hardened Configuration (v3)
+  summary: 'Hardened superset_config.py enforcing DEBUG=False, no PUBLIC_ROLE_LIKE=Public (Issue #41153), v3 feature flags,
+    EMLP_EMBEDDED_GUEST, CSRF, and merged Talisman CSP defaults plus frame-ancestors.'
+  owner: chau
+  state: ACTIVE
+  trust_zone: SUPERSET_BI_ZONE
+  data_classification: CREDENTIALS
+  code_paths:
+  - infra/superset/superset_config.py
+  security_invariants:
+  - Enforce DEBUG=False, WTF_CSRF_ENABLED=True, TALISMAN_ENABLED=True preserving all Superset 6.1.0 default CSP directives
+    plus narrow frame-ancestors.
+  - Never set PUBLIC_ROLE_LIKE="Public"; keep AG_GRID_TABLE_ENABLED, GLOBAL_ASYNC_QUERIES, ENABLE_TEMPLATE_PROCESSING, ENABLE_JAVASCRIPT_CONTROLS,
+    TAGGING_SYSTEM, GRANULAR_EXPORT_CONTROLS, and ALLOW_FULL_CSV_EXPORT set to False.
+- id: mod_superset_rbac_bootstrap
+  type: module
+  title: Superset 6.1.0 Database, Datasets & Blank Guest Role Bootstrap
+  summary: Ordered idempotent bootstrap script registering read-only emlp_ro_bi Postgres DB and 4 Curated View datasets first,
+    emptying Public role, building blank EMLP_EMBEDDED_GUEST allowlist, and asserting security invariants.
+  owner: chau
+  state: ACTIVE
+  trust_zone: SUPERSET_BI_ZONE
+  data_classification: CREDENTIALS
+  code_paths:
+  - infra/superset/bootstrap_rbac.py
+  security_invariants:
+  - Register emlp_ro_bi database and 4 Curated View datasets before assigning datasource_access permissions.
+  - Assert Public role has 0 permissions and EMLP_EMBEDDED_GUEST lacks can_csv, can_export_data, can_export_image, can_copy_clipboard,
+    can_samples, can_explore, can_export, and all SQLLab permissions.
+- id: mod_superset_api_client
+  type: module
+  title: Superset 6.1.0 REST API Session & CSRF Client
+  summary: Single requests.Session() client handling JWT login, CSRF token fetch, Referer and X-CSRFToken headers on all write
+    calls, chart creation with params+query_context, and paginated chart data queries.
+  owner: chau
+  state: ACTIVE
+  trust_zone: SUPERSET_BI_ZONE
+  data_classification: CREDENTIALS
+  code_paths:
+  - backend/superset_adapter/client.py
+  security_invariants:
+  - Reuse a single requests.Session() with Authorization Bearer token, X-CSRFToken, and Referer on all POST/PUT/DELETE requests
+    while WTF_CSRF_ENABLED=True.
+  - Always populate params and query_context on chart creation and validate HTTP responses with explicit timeouts.
+- id: mod_pii_redactor
+  type: module
+  title: Runtime Outbound PII Scanner & Redactor (VN 63-Province CCCD)
+  summary: Runtime outbound JSON payload scanner and redactor detecting Email, VN mobile/landline phones, 12-digit CCCD with
+    exact 63 province codes, and contextual 9-digit CMND via regex_fast or optional presidio adapter.
+  owner: nhan
+  state: ACTIVE
+  trust_zone: LLM_BOUNDARY_ZERO_PII
+  data_classification: RESTRICTED_PII
+  code_paths:
+  - backend/verifier/pii_redactor.py
+  security_invariants:
+  - Scan all outbound string values including output_intent.business_goal without mutating JSON structural keys.
+  - Maintain zero false positives on VND revenue, non-province 12-digit numbers, order IDs, timestamps, and PSI/KS metrics.
+- id: mod_pg_metadata_reader
+  type: module
+  title: Read-Only PG Curated View Metadata Reader (App Timeout)
+  summary: Queries PostgreSQL 15+ Curated View schema, counts, and max event time via emlp_ro_bi under an independent application-layer
+    timeout.
+  owner: nhan
+  state: ACTIVE
+  trust_zone: READONLY_DB_ZONE
+  data_classification: METADATA_ONLY
+  code_paths:
+  - backend/verifier/pg_metadata.py
+  security_invariants:
+  - Enforce read-only role prefix and safe psycopg.sql.Identifier queries with wall-clock cancel timeout.
+- id: mod_verify_input
+  type: module
+  title: Curated View Verify Input & Zero-PII Metadata Profiler
+  summary: Reads PostgreSQL 15+ Curated View metadata via emlp_ro_bi with app-layer timeout, blocks empty/low-row/all-NULL/bad-type
+    datasets (TC02), computes freshness SLA (TC03), and emits strict 5-key DataProfile v1.1.0.
+  owner: nhan
+  state: ACTIVE
+  trust_zone: EMLP_BACKEND_VERIFIER
+  data_classification: METADATA_ONLY
+  code_paths:
+  - backend/verifier/verify_input.py
+  security_invariants:
+  - Query only allowlisted Curated Views via read-only role emlp_ro_bi with independent application-layer timeout.
+  - Never infer row_count from max(distinct_count); never emit min, max, mean, or sample_values in DataProfile v1.1.0.
+- id: mod_layout_mapper
+  type: module
+  title: Deterministic OutputIntent to Layout Preset Mapper
+  summary: Deterministically maps validated OutputIntent and DataProfile signals to the 4 schema-valid 12-column Superset
+    layout presets and initial slot allocations.
+  owner: nhan
+  state: ACTIVE
+  trust_zone: EMLP_BACKEND_VERIFIER
+  data_classification: METADATA_ONLY
+  code_paths:
+  - backend/decision_engine/layout_mapper.py
+  security_invariants:
+  - Output only allowlisted layout_preset values matching contracts/dashboard_spec.v1.1.0.schema.json without LLM variance.
+- id: mod_wizard_api
+  type: module
+  title: Wizard Steps 1-2 FastAPI Routes (/profile & /intent)
+  summary: FastAPI endpoints POST /api/v1/wizard/profile and POST /api/v1/wizard/intent enforcing server-side tenant resolution,
+    TC02 friendly errors, freshness computation, outbound PII redaction, and deterministic layout mapping.
+  owner: nhan
+  state: ACTIVE
+  trust_zone: EMLP_BACKEND_VERIFIER
+  data_classification: METADATA_ONLY
+  code_paths:
+  - backend/api/wizard_routes.py
+  security_invariants:
+  - Reject client-supplied tenant_id fields and return friendly structured business errors (HTTP 422) for TC02 instead of
+    500.
+  - Run Runtime Outbound PII Scanner & Redactor before returning LLM-ready profile or intent payloads.
+- id: mod_manual_baseline_w2
+  type: module
+  title: Week 2 Business KPIs Manual Baseline Benchmark Harness
+  summary: Standardized timing harness and JSON baseline record for measuring manual Superset Business KPIs dashboard creation
+    to verify the >=50% time reduction KPI.
+  owner: shared
+  state: ACTIVE
+  trust_zone: DEV_CONTROL_PLANE
+  data_classification: PUBLIC
+  code_paths:
+  - docs/benchmarks/manual_baseline_w2.json
+  - scripts/measure_manual_baseline_w2.py
+  security_invariants:
+  - Store only synthetic benchmark timing metadata; never record PII, credentials, or raw business rows.
 - id: contract_data_profile
   type: contract
   title: 'Contract 1: Zero-PII DataProfile Schema v1.1.0'
@@ -373,6 +533,7 @@ nodes:
   data_classification: METADATA_ONLY
   code_paths:
   - tests/test_tc01_tc03_verifier_pii.py
+  - tests/test_phase2_verifier.py
   security_invariants:
   - Must negatively test min/max/mean/sample_values rejection and outbound PII redaction in business_goal.
   test_ids:
@@ -429,6 +590,25 @@ nodes:
   - tests/test_report_v3_pdf.py
   security_invariants:
   - Must verify 100% round-trip JSON parsing from generated PDF and 0 occurrences of legacy v2 banned strings.
+- id: tc_cluster_phase2_docker_live
+  type: test_case
+  title: 'Test Cluster: Phase 2 Live Docker PG 15+ & Superset 6.1.0 Integration'
+  summary: Verifies live PostgreSQL 15+ migration idempotency and emlp_ro_bi denial, Superset 6.1.0 Talisman CSP defaults,
+    empty Public role, EMLP_EMBEDDED_GUEST allowlist, paginated table Page 2 sorting, and live TC02/TC03/TC07a/TC07b.
+  owner: shared
+  state: ACTIVE
+  trust_zone: SUPERSET_BI_ZONE
+  data_classification: METADATA_ONLY
+  code_paths:
+  - tests/test_docker_dev_live.py
+  security_invariants:
+  - Gated behind @pytest.mark.docker_dev_live so CI runs cleanly without Docker while live runs fail hard on any defect.
+  test_ids:
+  - TC02
+  - TC03
+  - TC04
+  - TC07
+  - TC09
 - id: fb_mentor_w1
   type: feedback_item
   title: Mentor Week 1 & VAR Audit v3 Checklist - Nguyen Tuan Kiet
@@ -566,6 +746,42 @@ tree_edges:
 - from: cluster_governance_control
   to: control_plane_core
   type: decomposes_into
+- from: cluster_governance_control
+  to: mod_manual_baseline_w2
+  type: decomposes_into
+- from: cluster_contracts
+  to: mod_pg_hardened_ro_grants
+  type: decomposes_into
+- from: cluster_chau_superset_embed
+  to: mod_infra_docker_stack
+  type: decomposes_into
+- from: cluster_chau_superset_embed
+  to: mod_superset_hardened_config
+  type: decomposes_into
+- from: cluster_chau_superset_embed
+  to: mod_superset_rbac_bootstrap
+  type: decomposes_into
+- from: cluster_chau_superset_embed
+  to: mod_superset_api_client
+  type: decomposes_into
+- from: cluster_nhan_verifier_wizard
+  to: mod_pii_redactor
+  type: decomposes_into
+- from: cluster_nhan_verifier_wizard
+  to: mod_pg_metadata_reader
+  type: decomposes_into
+- from: cluster_nhan_verifier_wizard
+  to: mod_verify_input
+  type: decomposes_into
+- from: cluster_nhan_verifier_wizard
+  to: mod_layout_mapper
+  type: decomposes_into
+- from: cluster_nhan_verifier_wizard
+  to: mod_wizard_api
+  type: decomposes_into
+- from: cluster_verification_tests
+  to: tc_cluster_phase2_docker_live
+  type: decomposes_into
 dependency_edges:
 - from: mod_wizard_draft_review
   to: mod_output_intent
@@ -575,6 +791,10 @@ dependency_edges:
   to: mod_output_intent
   type: depends_on
   note: Profiler validates OutputIntent schema and runs Outbound PII Scanner & Redactor before emitting DataProfile v1.1.0.
+- from: mod_profiler_pii
+  to: mod_pii_redactor
+  type: depends_on
+  note: Delegates outbound PII scanning and VN 63-province CCCD/phone/CMND redaction to unified pii_redactor.
 - from: mod_profiler_pii
   to: contract_data_profile
   type: produces
@@ -706,3 +926,112 @@ dependency_edges:
   to: root_e2e_output
   type: blocks
   note: Week 1 mentor alignment checklist gates milestone sign-off.
+- from: mod_pg_hardened_ro_grants
+  to: mod_drift_ddl_contract
+  type: depends_on
+  note: Migration 002 runs sequentially after 001 to harden emlp_ro_bi grants over the 4 Curated Views.
+- from: mod_superset_rbac_bootstrap
+  to: mod_superset_hardened_config
+  type: depends_on
+  note: RBAC bootstrap configures roles and datasets matching superset_config.py guest role settings.
+- from: mod_superset_rbac_bootstrap
+  to: mod_pg_hardened_ro_grants
+  type: depends_on
+  note: Registers PostgreSQL database connection using least-privilege emlp_ro_bi role.
+- from: mod_superset_hardened_config
+  to: mod_infra_docker_stack
+  type: depends_on
+  note: Mounted into apache/superset:6.1.0 container defined in infra/docker-compose.yml.
+- from: mod_verify_input
+  to: mod_pg_metadata_reader
+  type: depends_on
+  note: Delegates read-only PostgreSQL Curated View metadata queries and app-layer timeout enforcement.
+- from: mod_verify_input
+  to: mod_output_intent
+  type: depends_on
+  note: Validates OutputIntent schema before assembling DataProfile v1.1.0.
+- from: mod_verify_input
+  to: mod_pii_redactor
+  type: depends_on
+  note: Runs Runtime Outbound PII Scanner & Redactor across emitted DataProfile payload.
+- from: mod_verify_input
+  to: contract_data_profile
+  type: produces
+  note: Produces strict 5-key Zero-PII DataProfile v1.1.0 with freshness block from live Curated Views.
+- from: mod_layout_mapper
+  to: mod_output_intent
+  type: depends_on
+  note: Deterministically maps validated OutputIntent to 4 schema-valid 12-column layout presets.
+- from: mod_wizard_api
+  to: mod_verify_input
+  type: depends_on
+  note: Step 1 endpoint /api/v1/wizard/profile delegates metadata verification to verify_input.
+- from: mod_wizard_api
+  to: mod_pii_redactor
+  type: depends_on
+  note: Step 2 endpoint /api/v1/wizard/intent runs outbound PII scanner over business_goal.
+- from: mod_wizard_api
+  to: mod_output_intent
+  type: depends_on
+  note: Step 2 validates OutputIntent layer and KPI fields.
+- from: mod_wizard_api
+  to: mod_layout_mapper
+  type: depends_on
+  note: Step 2 maps OutputIntent and profile cardinality deterministically to layout_preset.
+- from: gate_zero_pii
+  to: mod_pii_redactor
+  type: enforces
+- from: gate_zero_pii
+  to: mod_verify_input
+  type: enforces
+- from: gate_zero_pii
+  to: mod_wizard_api
+  type: enforces
+- from: gate_readonly_db
+  to: mod_pg_hardened_ro_grants
+  type: enforces
+- from: gate_rls_csp_embed
+  to: mod_superset_hardened_config
+  type: enforces
+- from: gate_rls_csp_embed
+  to: mod_superset_rbac_bootstrap
+  type: enforces
+- from: gate_rls_csp_embed
+  to: mod_superset_api_client
+  type: enforces
+- from: tc_cluster_verifier_pii
+  to: mod_pii_redactor
+  type: verifies
+- from: gate_readonly_db
+  to: mod_pg_metadata_reader
+  type: enforces
+- from: tc_cluster_verifier_pii
+  to: mod_pg_metadata_reader
+  type: verifies
+- from: tc_cluster_verifier_pii
+  to: mod_verify_input
+  type: verifies
+- from: tc_cluster_verifier_pii
+  to: mod_layout_mapper
+  type: verifies
+- from: tc_cluster_verifier_pii
+  to: mod_wizard_api
+  type: verifies
+- from: tc_cluster_phase2_docker_live
+  to: mod_infra_docker_stack
+  type: verifies
+- from: tc_cluster_phase2_docker_live
+  to: mod_superset_hardened_config
+  type: verifies
+- from: tc_cluster_phase2_docker_live
+  to: mod_superset_rbac_bootstrap
+  type: verifies
+- from: tc_cluster_phase2_docker_live
+  to: mod_superset_api_client
+  type: verifies
+- from: tc_cluster_phase2_docker_live
+  to: mod_pg_hardened_ro_grants
+  type: verifies
+- from: tc_cluster_phase2_docker_live
+  to: mod_manual_baseline_w2
+  type: verifies

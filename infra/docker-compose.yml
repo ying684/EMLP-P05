@@ -1,0 +1,180 @@
+name: emlp-p05-dev
+
+services:
+  postgres:
+    image: postgres:15-alpine
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      POSTGRES_USER: "${POSTGRES_USER:-postgres}"
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in environment}"
+      POSTGRES_DB: "${POSTGRES_DB:-emlp_analytics}"
+    ports:
+      - "127.0.0.1:${PG_HOST_PORT:-5432}:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+      - ../db/migrations:/migrations:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-postgres} -d $${POSTGRES_DB:-emlp_analytics}"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+      start_period: 5s
+    networks:
+      - emlp_net
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    ports:
+      - "127.0.0.1:${REDIS_HOST_PORT:-6379}:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+      start_period: 3s
+    networks:
+      - emlp_net
+
+  superset-init:
+    image: apache/superset:6.1.0
+    restart: "no"
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      PYTHONPATH: "/app/pythonpath:/app/superset_home/pydeps"
+      SUPERSET_SECRET_KEY: "${SUPERSET_SECRET_KEY:?Set SUPERSET_SECRET_KEY in environment}"
+      GUEST_TOKEN_JWT_SECRET: "${GUEST_TOKEN_JWT_SECRET:?Set GUEST_TOKEN_JWT_SECRET in environment}"
+      SUPERSET_FORCE_HTTPS: "${SUPERSET_FORCE_HTTPS:-false}"
+      EMLP_APP_ORIGIN: "${EMLP_APP_ORIGIN:-https://app.emlp.example.com}"
+      SUPERSET_META_DB_HOST: "postgres"
+      SUPERSET_META_DB_PORT: "5432"
+      SUPERSET_META_DB_NAME: "${SUPERSET_META_DB_NAME:-superset_meta}"
+      SUPERSET_META_DB_USER: "${POSTGRES_USER:-postgres}"
+      SUPERSET_META_DB_PASSWORD: "${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in environment}"
+      EMLP_ANALYTICS_DB_HOST: "postgres"
+      EMLP_ANALYTICS_DB_PORT: "5432"
+      EMLP_ANALYTICS_DB_NAME: "${POSTGRES_DB:-emlp_analytics}"
+      EMLP_RO_BI_USER: "emlp_ro_bi"
+      EMLP_RO_BI_PASSWORD: "${EMLP_RO_BI_PASSWORD:?Set EMLP_RO_BI_PASSWORD in environment}"
+      REDIS_HOST: "redis"
+      REDIS_PORT: "6379"
+      SUPERSET_ADMIN_USERNAME: "${SUPERSET_ADMIN_USERNAME:-admin}"
+      SUPERSET_ADMIN_PASSWORD: "${SUPERSET_ADMIN_PASSWORD:?Set SUPERSET_ADMIN_PASSWORD in environment}"
+      SUPERSET_ADMIN_EMAIL: "${SUPERSET_ADMIN_EMAIL:-admin@emlp.example.com}"
+    volumes:
+      - ./superset/superset_config.py:/app/pythonpath/superset_config.py:ro
+      - ./superset/bootstrap_rbac.py:/app/pythonpath/bootstrap_rbac.py:ro
+      - superset_home:/app/superset_home
+    command:
+      - /bin/bash
+      - -c
+      - |
+        set -euo pipefail
+        mkdir -p /app/superset_home/pydeps
+        export UV_CACHE_DIR=/tmp/uv-cache
+        if ! /app/.venv/bin/python -c "import psycopg2" 2>/dev/null; then
+          uv pip install --python /app/.venv/bin/python --target /app/superset_home/pydeps psycopg2-binary==2.9.10
+        fi
+        /app/.venv/bin/python - <<'PY'
+        import os, psycopg2
+        from psycopg2 import sql
+        conn = psycopg2.connect(
+            host=os.environ["SUPERSET_META_DB_HOST"],
+            port=int(os.environ["SUPERSET_META_DB_PORT"]),
+            dbname="postgres",
+            user=os.environ["SUPERSET_META_DB_USER"],
+            password=os.environ["SUPERSET_META_DB_PASSWORD"],
+        )
+        conn.autocommit = True
+        meta_db = os.environ["SUPERSET_META_DB_NAME"]
+        with conn.cursor() as cur:
+            cur.execute("SELECT 1 FROM pg_database WHERE datname = %s", (meta_db,))
+            if cur.fetchone() is None:
+                cur.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(meta_db)))
+        conn.close()
+        PY
+        /app/.venv/bin/superset db upgrade
+        /app/.venv/bin/superset fab create-admin \
+          --username "$${SUPERSET_ADMIN_USERNAME}" \
+          --firstname "EMLP" \
+          --lastname "Admin" \
+          --email "$${SUPERSET_ADMIN_EMAIL}" \
+          --password "$${SUPERSET_ADMIN_PASSWORD}" || true
+        /app/.venv/bin/superset init
+    networks:
+      - emlp_net
+
+  superset:
+    image: apache/superset:6.1.0
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      superset-init:
+        condition: service_completed_successfully
+    environment:
+      PYTHONPATH: "/app/pythonpath:/app/superset_home/pydeps"
+      SUPERSET_SECRET_KEY: "${SUPERSET_SECRET_KEY:?Set SUPERSET_SECRET_KEY in environment}"
+      GUEST_TOKEN_JWT_SECRET: "${GUEST_TOKEN_JWT_SECRET:?Set GUEST_TOKEN_JWT_SECRET in environment}"
+      SUPERSET_FORCE_HTTPS: "${SUPERSET_FORCE_HTTPS:-false}"
+      EMLP_APP_ORIGIN: "${EMLP_APP_ORIGIN:-https://app.emlp.example.com}"
+      SUPERSET_META_DB_HOST: "postgres"
+      SUPERSET_META_DB_PORT: "5432"
+      SUPERSET_META_DB_NAME: "${SUPERSET_META_DB_NAME:-superset_meta}"
+      SUPERSET_META_DB_USER: "${POSTGRES_USER:-postgres}"
+      SUPERSET_META_DB_PASSWORD: "${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in environment}"
+      EMLP_ANALYTICS_DB_HOST: "postgres"
+      EMLP_ANALYTICS_DB_PORT: "5432"
+      EMLP_ANALYTICS_DB_NAME: "${POSTGRES_DB:-emlp_analytics}"
+      EMLP_RO_BI_USER: "emlp_ro_bi"
+      EMLP_RO_BI_PASSWORD: "${EMLP_RO_BI_PASSWORD:?Set EMLP_RO_BI_PASSWORD in environment}"
+      REDIS_HOST: "redis"
+      REDIS_PORT: "6379"
+      SERVER_WORKER_AMOUNT: "1"
+      SERVER_THREADS_AMOUNT: "8"
+    ports:
+      - "127.0.0.1:${SUPERSET_HOST_PORT:-8088}:8088"
+    volumes:
+      - ./superset/superset_config.py:/app/pythonpath/superset_config.py:ro
+      - ./superset/bootstrap_rbac.py:/app/pythonpath/bootstrap_rbac.py:ro
+      - superset_home:/app/superset_home
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "/app/.venv/bin/python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8088/health', timeout=3)",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 25s
+    networks:
+      - emlp_net
+
+volumes:
+  pg_data:
+  redis_data:
+  superset_home:
+
+networks:
+  emlp_net:
+    driver: bridge

@@ -18,6 +18,8 @@ def _copy_workspace(dst: Path) -> Path:
         "arch",
         "contracts",
         "db",
+        "infra",
+        "scripts",
         "backend",
         "frontend",
         "tests",

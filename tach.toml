@@ -3,7 +3,19 @@ exact = true
 source_roots = ["."]
 
 [[modules]]
+path = "backend.api.wizard_routes"
+depends_on = ["backend.decision_engine.layout_mapper", "backend.verifier.intent_schema", "backend.verifier.pii_redactor", "backend.verifier.verify_input"]
+
+[[modules]]
 path = "backend.decision_engine.guardrails"
+depends_on = []
+
+[[modules]]
+path = "backend.decision_engine.layout_mapper"
+depends_on = ["backend.verifier.intent_schema"]
+
+[[modules]]
+path = "backend.superset_adapter.client"
 depends_on = []
 
 [[modules]]
@@ -24,8 +36,20 @@ depends_on = []
 
 [[modules]]
 path = "backend.verifier.pandera_checks"
-depends_on = ["backend.verifier.intent_schema", "backend.verifier.profiler"]
+depends_on = ["backend.verifier.intent_schema", "backend.verifier.pii_redactor", "backend.verifier.profiler"]
+
+[[modules]]
+path = "backend.verifier.pg_metadata"
+depends_on = []
+
+[[modules]]
+path = "backend.verifier.pii_redactor"
+depends_on = []
 
 [[modules]]
 path = "backend.verifier.profiler"
-depends_on = ["backend.verifier.intent_schema", "backend.verifier.pandera_checks"]
+depends_on = ["backend.verifier.intent_schema", "backend.verifier.pandera_checks", "backend.verifier.pii_redactor"]
+
+[[modules]]
+path = "backend.verifier.verify_input"
+depends_on = ["backend.verifier.intent_schema", "backend.verifier.pg_metadata", "backend.verifier.pii_redactor"]

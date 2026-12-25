@@ -22,6 +22,7 @@ import re
 from typing import Any
 
 from jsonschema import Draft202012Validator
+from reportlab.graphics.shapes import Drawing, Line, Polygon, Rect, String
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle
@@ -561,6 +562,388 @@ def make_contract_json_card(
     return KeepTogether([header_tbl, body_tbl, Spacer(1, 7)])
 
 
+def _draw_arrow(
+    drawing: Drawing,
+    x1: float,
+    y1: float,
+    x2: float,
+    y2: float,
+    *,
+    color: Any = COLOR_SLATE_700,
+    stroke_width: float = 1.1,
+    dashed: bool = False,
+) -> None:
+    line = Line(x1, y1, x2, y2, strokeColor=color, strokeWidth=stroke_width)
+    if dashed:
+        line.strokeDashArray = [3, 2]
+    drawing.add(line)
+
+    dx = x2 - x1
+    dy = y2 - y1
+    length = (dx * dx + dy * dy) ** 0.5
+    if length < 1e-6:
+        return
+    ux, uy = dx / length, dy / length
+    px, py = -uy, ux
+    head_len = 5.2
+    head_w = 2.8
+    bx, by = x2 - ux * head_len, y2 - uy * head_len
+    drawing.add(
+        Polygon(
+            [x2, y2, bx + px * head_w, by + py * head_w, bx - px * head_w, by - py * head_w],
+            fillColor=color,
+            strokeColor=color,
+            strokeWidth=0.2,
+        )
+    )
+
+
+def _draw_flow_box(
+    drawing: Drawing,
+    x: float,
+    y: float,
+    w: float,
+    h: float,
+    *,
+    fill: Any,
+    stroke: Any,
+    title: str,
+    title_color: Any,
+    lines: list[str],
+    header_fill: Any | None = None,
+    dashed: bool = False,
+) -> None:
+    box = Rect(x, y, w, h, rx=4, ry=4, fillColor=fill, strokeColor=stroke, strokeWidth=1.0)
+    if dashed:
+        box.strokeDashArray = [3, 2]
+    drawing.add(box)
+
+    header_h = 14.5
+    if header_fill is not None:
+        drawing.add(
+            Rect(
+                x,
+                y + h - header_h,
+                w,
+                header_h,
+                rx=3,
+                ry=3,
+                fillColor=header_fill,
+                strokeColor=stroke,
+                strokeWidth=0.8,
+            )
+        )
+
+    drawing.add(
+        String(
+            x + w / 2.0,
+            y + h - 10.3,
+            title,
+            fontName=FONT_SANS_BOLD,
+            fontSize=6.8,
+            fillColor=title_color,
+            textAnchor="middle",
+        )
+    )
+    start_y = y + h - header_h - 10.5
+    step_y = 10.5
+    for idx, text in enumerate(lines):
+        drawing.add(
+            String(
+                x + 6.0,
+                start_y - idx * step_y,
+                text,
+                fontName=FONT_SANS,
+                fontSize=6.3,
+                fillColor=COLOR_SLATE_800,
+                textAnchor="start",
+            )
+        )
+
+
+def make_closed_loop_flowchart_card(
+    styles: dict[str, ParagraphStyle],
+    usable_w: float,
+) -> Flowable:
+    """Render crisp vector flowchart of the v3 4-step closed-loop pipeline & 2 lifecycle modes."""
+    header_tbl = Table(
+        [
+            [
+                Paragraph(
+                    _xml_escape("Sơ đồ Luồng Vòng Kín 4 Bước (Anti-TOCTOU) & 2 Chế độ Vòng đời"),
+                    styles["card_title"],
+                ),
+                Paragraph(_xml_escape("Zero-PII | 5 Guardrails"), styles["card_badge"]),
+            ]
+        ],
+        colWidths=[usable_w * 0.74, usable_w * 0.26],
+    )
+    header_tbl.setStyle(
+        TableStyle(
+            [
+                ("BACKGROUND", (0, 0), (-1, -1), COLOR_SLATE_900),
+                ("LEFTPADDING", (0, 0), (-1, -1), 7),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 7),
+                ("TOPPADDING", (0, 0), (-1, -1), 4.5),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 4.5),
+                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+            ]
+        )
+    )
+
+    inner_w = usable_w - 12.0
+    total_h = 222.0
+    d = Drawing(inner_w, total_h)
+
+    # Row 1: 3 wide boxes (Steps 1 -> 2 -> 3)
+    r1_w = 146.0
+    r1_gap = 22.0
+    r1_total = 3 * r1_w + 2 * r1_gap
+    x0 = max(4.0, (inner_w - r1_total) / 2.0 - 4.0)
+    r1_y = 152.0
+    r1_h = 62.0
+
+    b1_x = x0
+    b2_x = x0 + r1_w + r1_gap
+    b3_x = x0 + 2 * (r1_w + r1_gap)
+
+    _draw_flow_box(
+        d,
+        b1_x,
+        r1_y,
+        r1_w,
+        r1_h,
+        fill=colors.HexColor("#F0FDFA"),
+        stroke=colors.HexColor("#0F766E"),
+        header_fill=colors.HexColor("#0F766E"),
+        title="BƯỚC 1: VERIFY INPUT & ZERO-PII",
+        title_color=colors.white,
+        lines=[
+            "• Curated View (PG 15+, emlp_ro_bi)",
+            "• DataProfile 5 khóa + Freshness SLA",
+            "• Outbound PII Redactor (63 mã tỉnh)",
+        ],
+    )
+    _draw_flow_box(
+        d,
+        b2_x,
+        r1_y,
+        r1_w,
+        r1_h,
+        fill=COLOR_BLUE_BG,
+        stroke=COLOR_BLUE_BORDER,
+        header_fill=COLOR_BLUE_BORDER,
+        title="BƯỚC 2: INTENT & 5 CHỐT AI",
+        title_color=colors.white,
+        lines=[
+            "• 3 lớp: Feature / Model / Biz KPIs",
+            "• 1.Schema -> 2.SQLGlot -> 3.EXPLAIN",
+            "• 4.pie<=5, bar<=10, table | 5.Fallback",
+        ],
+    )
+    _draw_flow_box(
+        d,
+        b3_x,
+        r1_y,
+        r1_w,
+        r1_h,
+        fill=colors.HexColor("#FFFBEB"),
+        stroke=colors.HexColor("#D97706"),
+        header_fill=colors.HexColor("#D97706"),
+        title="BƯỚC 3: DUYỆT BẢN NHÁP (HITL)",
+        title_color=colors.white,
+        lines=[
+            "• Xem trước lưới 12 cột trên Wizard",
+            "• Đổi tiêu đề, metric SIMPLE, 5 viz",
+            "• Bấm Duyệt trước khi biên dịch",
+        ],
+    )
+
+    # Arrows Row 1: B1 -> B2 -> B3
+    mid_r1 = r1_y + r1_h / 2.0 - 4.0
+    _draw_arrow(d, b1_x + r1_w + 1.5, mid_r1, b2_x - 1.5, mid_r1)
+    d.add(
+        String(
+            b1_x + r1_w + r1_gap / 2.0,
+            mid_r1 + 5.5,
+            "C1",
+            fontName=FONT_SANS_BOLD,
+            fontSize=6.2,
+            fillColor=COLOR_SLATE_700,
+            textAnchor="middle",
+        )
+    )
+    _draw_arrow(d, b2_x + r1_w + 1.5, mid_r1, b3_x - 1.5, mid_r1)
+    d.add(
+        String(
+            b2_x + r1_w + r1_gap / 2.0,
+            mid_r1 + 5.5,
+            "C2",
+            fontName=FONT_SANS_BOLD,
+            fontSize=6.2,
+            fillColor=COLOR_SLATE_700,
+            textAnchor="middle",
+        )
+    )
+
+    # Row 2: Anti-TOCTOU Gate (Left) -> Step 4 Superset Embed & RLS (Right)
+    r2_y = 70.0
+    r2_h = 60.0
+    r2_gap = 28.0
+    r2_w = (r1_total - r2_gap) / 2.0
+    g_x = x0
+    b4_x = x0 + r2_w + r2_gap
+
+    _draw_flow_box(
+        d,
+        g_x,
+        r2_y,
+        r2_w,
+        r2_h,
+        fill=colors.HexColor("#FEF2F2"),
+        stroke=COLOR_CRIMSON,
+        header_fill=COLOR_CRIMSON,
+        title="BACKEND RE-VALIDATION GATE (CHỐNG TOCTOU)",
+        title_color=colors.white,
+        lines=[
+            "• Bắt buộc chạy lại Chốt 1–4 ngay sau khi duyệt Bước 3",
+            "• Khóa Jinja {{ }}/{% %}, sqlExpression & kiểm số nhóm thật",
+            "• Chỉ bản đặc tả sạch mới được phép đi sang Bước 4",
+        ],
+    )
+    _draw_flow_box(
+        d,
+        b4_x,
+        r2_y,
+        r2_w,
+        r2_h,
+        fill=colors.HexColor("#EEF2FF"),
+        stroke=colors.HexColor("#3730A3"),
+        header_fill=colors.HexColor("#3730A3"),
+        title="BƯỚC 4: BIÊN DỊCH & NHÚNG SUPERSET 6.1.0",
+        title_color=colors.white,
+        lines=[
+            "• Compiler 12 cột + lưu Contract 3 (SHA-256 spec & schema)",
+            "• REST API: Session + X-CSRFToken + params & query_context",
+            "• Guest Token (60..300s), EMLP_EMBEDDED_GUEST, RLS & CSP",
+        ],
+    )
+
+    # Elbow connector: Step 3 bottom -> Anti-TOCTOU Gate top
+    elbow_y = 141.0
+    s3_cx = b3_x + r1_w / 2.0
+    g_cx = g_x + r2_w / 2.0
+    d.add(Line(s3_cx, r1_y, s3_cx, elbow_y, strokeColor=COLOR_CRIMSON, strokeWidth=1.1))
+    d.add(Line(s3_cx, elbow_y, g_cx, elbow_y, strokeColor=COLOR_CRIMSON, strokeWidth=1.1))
+    _draw_arrow(d, g_cx, elbow_y, g_cx, r2_y + r2_h + 1.0, color=COLOR_CRIMSON)
+    d.add(
+        String(
+            (s3_cx + g_cx) / 2.0,
+            elbow_y + 3.0,
+            "Đã duyệt Bước 3 -> Tái kiểm định bắt buộc",
+            fontName=FONT_SANS_BOLD,
+            fontSize=6.0,
+            fillColor=COLOR_CRIMSON,
+            textAnchor="middle",
+        )
+    )
+
+    # Arrow Row 2: Anti-TOCTOU -> Step 4
+    mid_r2 = r2_y + r2_h / 2.0 - 4.0
+    _draw_arrow(d, g_x + r2_w + 1.5, mid_r2, b4_x - 1.5, mid_r2, color=colors.HexColor("#3730A3"))
+    d.add(
+        String(
+            g_x + r2_w + r2_gap / 2.0,
+            mid_r2 + 5.5,
+            "PASS",
+            fontName=FONT_SANS_BOLD,
+            fontSize=6.0,
+            fillColor=colors.HexColor("#065F46"),
+            textAnchor="middle",
+        )
+    )
+
+    # Row 3: 2 Lifecycle Modes + Drift Feedback Loop
+    r3_y = 6.0
+    r3_h = 46.0
+    r3_gap = 14.0
+    r3_w = (r1_total - r3_gap) / 2.0
+    m1_x = x0
+    m2_x = x0 + r3_w + r3_gap
+
+    _draw_flow_box(
+        d,
+        m1_x,
+        r3_y,
+        r3_w,
+        r3_h,
+        fill=COLOR_SLATE_50,
+        stroke=COLOR_SLATE_500,
+        header_fill=COLOR_SLATE_700,
+        title="VÒNG ĐỜI 1: onboarding (Khởi tạo lần đầu)",
+        title_color=colors.white,
+        lines=[
+            "• Tự dựng 2 lớp Tech (Feature Store & Model Prod) < 5 phút",
+            "• Sinh nháp Business KPIs -> chờ duyệt Bước 3 + Re-Validation",
+        ],
+        dashed=True,
+    )
+    _draw_flow_box(
+        d,
+        m2_x,
+        r3_y,
+        r3_w,
+        r3_h,
+        fill=COLOR_SLATE_50,
+        stroke=COLOR_SLATE_500,
+        header_fill=COLOR_SLATE_700,
+        title="VÒNG ĐỜI 2: incremental_auto_refresh (Webhook)",
+        title_color=colors.white,
+        lines=[
+            "• Schema khớp SHA-256: Tái dùng Business KPIs Spec (0 LLM)",
+            "• Schema Drift gãy cột: Bật Fallback -> quay về Bước 3 tạo nháp mới",
+        ],
+        dashed=True,
+    )
+
+    # Arrow Step 4 -> Lifecycle 2 (Webhook check)
+    hook_x = b4_x + r2_w * 0.45
+    _draw_arrow(d, hook_x, r2_y, hook_x, r3_y + r3_h + 1.0, color=COLOR_SLATE_500, dashed=True)
+    d.add(
+        String(
+            hook_x - 4.0,
+            r3_y + r3_h + 6.0,
+            "Contract 3 hash",
+            fontName=FONT_SANS,
+            fontSize=5.8,
+            fillColor=COLOR_SLATE_500,
+            textAnchor="end",
+        )
+    )
+
+    # Feedback loop arrow on far right: Drift in Row 3 -> back up to Step 3 right side
+    rail_x = min(inner_w - 4.0, b3_x + r1_w + 10.0)
+    d.add(Line(m2_x + r3_w, r3_y + r3_h / 2.0, rail_x, r3_y + r3_h / 2.0, strokeColor=colors.HexColor("#D97706"), strokeWidth=1.0, strokeDashArray=[3, 2]))
+    d.add(Line(rail_x, r3_y + r3_h / 2.0, rail_x, mid_r1, strokeColor=colors.HexColor("#D97706"), strokeWidth=1.0, strokeDashArray=[3, 2]))
+    _draw_arrow(d, rail_x, mid_r1, b3_x + r1_w + 1.5, mid_r1, color=colors.HexColor("#D97706"), dashed=True)
+
+    body_tbl = Table([[d]], colWidths=[usable_w])
+    body_tbl.setStyle(
+        TableStyle(
+            [
+                ("BACKGROUND", (0, 0), (-1, -1), colors.white),
+                ("BOX", (0, 0), (-1, -1), 0.6, COLOR_SLATE_200),
+                ("LEFTPADDING", (0, 0), (-1, -1), 5),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 5),
+                ("TOPPADDING", (0, 0), (-1, -1), 4),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+                ("ALIGN", (0, 0), (-1, -1), "CENTER"),
+            ]
+        )
+    )
+    return KeepTogether([header_tbl, body_tbl, Spacer(1, 7)])
+
+
 def parse_front_metadata(md_text: str) -> tuple[dict[str, str], str]:
     """Extract optional leading HTML metadata comment block from report_v3_content.md."""
     meta: dict[str, str] = {}
@@ -626,6 +1009,12 @@ def build_story_from_markdown(
         stripped = raw.strip()
 
         if not stripped:
+            idx += 1
+            continue
+
+        # Closed-loop architecture flowchart placeholder comment
+        if re.match(r"^<!--\s*FLOWCHART_CLOSED_LOOP_V3\s*-->$", stripped):
+            story.append(make_closed_loop_flowchart_card(styles, usable_w))
             idx += 1
             continue
 

@@ -21,6 +21,8 @@ def _copy_studio_fixture(dst: Path) -> Path:
         "arch",
         "contracts",
         "db",
+        "infra",
+        "scripts",
         "backend",
         "frontend",
         "tests",

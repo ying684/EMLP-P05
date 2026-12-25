@@ -1,0 +1,52 @@
+{
+  "schema_version": "1.0.0",
+  "benchmark_id": "emlp_p05_w2_business_kpis_manual_baseline",
+  "phase": "Phase 2 - Week 2",
+  "measurement_status": "PROTOCOL_READY_PENDING_HUMAN_TIMING",
+  "target_superset_version": "6.1.0",
+  "dataset_view": "v_biz_orders_daily_no_pii",
+  "dashboard_spec_reference": "contracts/examples/dashboard_spec.v1.1.0.example.json",
+  "kpi_acceptance_criteria": {
+    "manual_vs_auto_time_reduction_pct_min": 50.0,
+    "tech_dashboards_auto_build_max_seconds": 300.0
+  },
+  "standardized_steps": [
+    {
+      "step_id": "S01_DATASET_SYNC",
+      "title": "Verify emlp_ro_bi DB connection and sync v_biz_orders_daily_no_pii dataset columns"
+    },
+    {
+      "step_id": "S02_CHART_KPI_TOTAL",
+      "title": "Create big_number_total chart for SUM(net_revenue_vnd) over last 30 days"
+    },
+    {
+      "step_id": "S03_CHART_DAILY_TREND",
+      "title": "Create echarts_timeseries_line chart for daily SUM(net_revenue_vnd)"
+    },
+    {
+      "step_id": "S04_CHART_REGION_PIE",
+      "title": "Create pie chart (row_limit <= 5) for COUNT(order_id) by region_code"
+    },
+    {
+      "step_id": "S05_CHART_SKU_TABLE",
+      "title": "Create aggregate table chart (server_pagination=true, page_length=50) by product_sku"
+    },
+    {
+      "step_id": "S06_DASHBOARD_LAYOUT",
+      "title": "Assemble 12-column Superset dashboard layout (4+8 top row, 12-col detail row)"
+    },
+    {
+      "step_id": "S07_EMBED_AND_RLS",
+      "title": "Configure Embed allowed_domains, EMLP_EMBEDDED_GUEST permissions, and tenant_id RLS"
+    }
+  ],
+  "runs": [],
+  "summary": {
+    "run_count": 0,
+    "mean_seconds": null,
+    "median_seconds": null,
+    "min_seconds": null,
+    "max_seconds": null,
+    "target_auto_max_seconds_for_50pct_reduction": null
+  }
+}
