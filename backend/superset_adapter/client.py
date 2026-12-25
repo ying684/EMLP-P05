@@ -35,6 +35,30 @@ class SupersetClient(SupersetSessionBase):
                 return dict(item)
         raise LookupError(f"Superset dataset not found: {table_name!r}")
 
+    def get_dataset(self, dataset_pk: int) -> dict[str, Any]:
+        """Fetch full Superset dataset metadata (incl. column filterable/groupby flags) via GET /api/v1/dataset/{pk}."""
+        resp = self.request("GET", f"/api/v1/dataset/{int(dataset_pk)}")
+        result = resp.get("result")
+        return dict(result) if isinstance(result, dict) else dict(resp)
+
+    def refresh_dataset(self, dataset_pk: int) -> dict[str, Any]:
+        """Refresh Superset dataset columns from PostgreSQL via PUT /api/v1/dataset/{pk}/refresh."""
+        return self.request("PUT", f"/api/v1/dataset/{int(dataset_pk)}/refresh")
+
+    def update_dataset_columns(
+        self,
+        dataset_pk: int,
+        columns: list[dict[str, Any]],
+    ) -> dict[str, Any]:
+        """Update dataset columns via PUT /api/v1/dataset/{pk} (restores filterable/groupby for Issue #24136)."""
+        if not columns:
+            raise ValueError("columns must be a non-empty list")
+        return self.request(
+            "PUT",
+            f"/api/v1/dataset/{int(dataset_pk)}",
+            json_body={"columns": list(columns)},
+        )
+
     def create_chart(
         self,
         *,

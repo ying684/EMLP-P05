@@ -3,12 +3,40 @@ exact = true
 source_roots = ["."]
 
 [[modules]]
+path = "backend.api.drift_workflow"
+depends_on = ["backend.api.state_store", "backend.decision_engine.gate1_schema", "backend.decision_engine.gate5_fallback", "backend.superset_adapter.client", "backend.superset_adapter.drift_columns", "backend.superset_adapter.publisher"]
+
+[[modules]]
+path = "backend.api.e2e_wiring"
+depends_on = ["backend.api.embed_routes", "backend.api.state_store", "backend.api.webhook_routes", "backend.api.wizard_routes", "backend.decision_engine.gate1_schema", "backend.superset_adapter.chart_builder", "backend.superset_adapter.client", "backend.superset_adapter.publisher", "backend.verifier.verify_input"]
+
+[[modules]]
 path = "backend.api.embed_routes"
 depends_on = ["backend.superset_adapter.client", "backend.superset_adapter.guest_token"]
 
 [[modules]]
+path = "backend.api.state_db"
+depends_on = []
+
+[[modules]]
+path = "backend.api.state_store"
+depends_on = ["backend.api.state_db"]
+
+[[modules]]
+path = "backend.api.webhook_routes"
+depends_on = ["backend.api.drift_workflow", "backend.api.state_store", "backend.decision_engine.gate1_schema", "backend.superset_adapter.client", "backend.superset_adapter.drift_columns"]
+
+[[modules]]
+path = "backend.api.wizard_draft_routes"
+depends_on = ["backend.api.e2e_wiring", "backend.api.state_store", "backend.decision_engine.gate1_schema", "backend.decision_engine.llm_client", "backend.decision_engine.spec_generator", "backend.superset_adapter.client", "backend.verifier.pii_redactor"]
+
+[[modules]]
 path = "backend.api.wizard_routes"
 depends_on = ["backend.decision_engine.gate1_schema", "backend.decision_engine.layout_mapper", "backend.decision_engine.revalidation_gate", "backend.verifier.intent_schema", "backend.verifier.pii_redactor", "backend.verifier.verify_input"]
+
+[[modules]]
+path = "backend.decision_engine.deterministic_planner"
+depends_on = ["backend.decision_engine.gate1_schema", "backend.decision_engine.layout_mapper"]
 
 [[modules]]
 path = "backend.decision_engine.gate1_schema"
@@ -39,8 +67,20 @@ path = "backend.decision_engine.layout_mapper"
 depends_on = ["backend.verifier.intent_schema"]
 
 [[modules]]
+path = "backend.decision_engine.llm_client"
+depends_on = ["backend.decision_engine.deterministic_planner"]
+
+[[modules]]
+path = "backend.decision_engine.outbound_audit"
+depends_on = ["backend.decision_engine.gate1_schema", "backend.verifier.pii_redactor"]
+
+[[modules]]
 path = "backend.decision_engine.revalidation_gate"
 depends_on = ["backend.decision_engine.gate1_schema", "backend.decision_engine.gate2_sqlglot_ast", "backend.decision_engine.gate3_explain", "backend.decision_engine.gate4_cardinality"]
+
+[[modules]]
+path = "backend.decision_engine.spec_generator"
+depends_on = ["backend.decision_engine.gate1_schema", "backend.decision_engine.gate2_sqlglot_ast", "backend.decision_engine.gate3_explain", "backend.decision_engine.gate4_cardinality", "backend.decision_engine.gate5_fallback", "backend.decision_engine.layout_mapper", "backend.decision_engine.llm_client", "backend.decision_engine.outbound_audit", "backend.verifier.pii_redactor"]
 
 [[modules]]
 path = "backend.jobs.drift_batch_job"
@@ -57,6 +97,10 @@ depends_on = ["backend.superset_adapter.chart_builder", "backend.superset_adapte
 [[modules]]
 path = "backend.superset_adapter.compiler"
 depends_on = ["backend.superset_adapter.chart_builder", "backend.superset_adapter.position_grid", "backend.superset_adapter.publisher"]
+
+[[modules]]
+path = "backend.superset_adapter.drift_columns"
+depends_on = ["backend.superset_adapter.position_grid"]
 
 [[modules]]
 path = "backend.superset_adapter.guest_token"
@@ -79,6 +123,10 @@ path = "backend.superset_adapter.publisher"
 depends_on = ["backend.superset_adapter.chart_builder", "backend.superset_adapter.client", "backend.superset_adapter.position_grid", "backend.superset_adapter.publish_spec"]
 
 [[modules]]
+path = "backend.superset_adapter.refresh_orchestrator"
+depends_on = ["backend.api.drift_workflow", "backend.api.state_store", "backend.decision_engine.gate1_schema", "backend.decision_engine.llm_client", "backend.decision_engine.spec_generator", "backend.superset_adapter.client", "backend.superset_adapter.position_grid", "backend.superset_adapter.templates.feature_store", "backend.superset_adapter.templates.model_prod", "backend.verifier.verify_input"]
+
+[[modules]]
 path = "backend.superset_adapter.templates.feature_store"
 depends_on = ["backend.superset_adapter.client", "backend.superset_adapter.compiler"]
 
@@ -88,7 +136,7 @@ depends_on = ["backend.superset_adapter.client", "backend.superset_adapter.compi
 
 [[modules]]
 path = "backend.superset_adapter.webhook_sync"
-depends_on = ["backend.superset_adapter.position_grid"]
+depends_on = ["backend.superset_adapter.drift_columns", "backend.superset_adapter.position_grid"]
 
 [[modules]]
 path = "backend.verifier.intent_schema"

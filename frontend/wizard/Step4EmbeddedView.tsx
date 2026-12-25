@@ -4,6 +4,7 @@
  * Never transmits tenant_id or user_id from the browser client; server derives tenant from session.
  */
 
+import { useEffect, useRef, useState, type ReactElement } from "react";
 import { embedDashboard } from "@superset-ui/embedded-sdk";
 
 export type EmbedViewStatus = "idle" | "loading" | "mounted" | "error" | "timeout";
@@ -123,4 +124,49 @@ export function Step4EmbeddedView(props: Step4EmbeddedViewProps): {
     fetchGuestToken: () =>
       fetchGuestTokenFromBackend(props.embeddedUuid, props.datasetPk, endpoint, timeoutMs),
   };
+}
+
+export function Step4EmbeddedContainer(props: Step4EmbeddedViewProps): ReactElement {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const [status, setStatus] = useState<EmbedViewStatus>("idle");
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    const node = containerRef.current;
+    if (!node || !props.embeddedUuid) return;
+    let activeHandle: EmbeddedMountHandle | null = null;
+    let cancelled = false;
+
+    void mountSupersetEmbeddedDashboard(node, {
+      ...props,
+      onStatusChange: (nextStatus, message) => {
+        if (!cancelled) {
+          setStatus(nextStatus);
+          setErrorMsg(message ?? null);
+          props.onStatusChange?.(nextStatus, message);
+        }
+      },
+    })
+      .then((handle) => {
+        if (cancelled) handle.unmount();
+        else activeHandle = handle;
+      })
+      .catch(() => {
+        // Error state already propagated through onStatusChange.
+      });
+
+    return () => {
+      cancelled = true;
+      activeHandle?.unmount();
+    };
+  }, [props.embeddedUuid, props.datasetPk, props.supersetDomain, props.guestTokenEndpoint, props.timeoutMs]);
+
+  return (
+    <section aria-label="Wizard Step 4 Embedded Dashboard">
+      <h2>Step 4: Embedded Superset Dashboard (RLS Enforced)</h2>
+      <p data-testid="embed-status">Status: {status}</p>
+      {errorMsg && <div role="alert">{errorMsg}</div>}
+      <div ref={containerRef} style={{ width: "100%", minHeight: "640px" }} />
+    </section>
+  );
 }

@@ -137,15 +137,14 @@ nodes:
   - Re-export Gates 1-5 and Backend Re-Validation Gate without widening access or bypassing checks.
 - id: mod_wizard_draft_review
   type: module
-  title: Wizard Step 1 Input & Step 3 Draft Review
-  summary: Frontend dataset selection (Step 1) and human-in-the-loop DashboardSpec draft review (Step 3) supporting onboarding
-    and drift-triggered redrafting, followed by mandatory Backend Re-Validation Gate.
+  title: Wizard Step 3 Draft Review
+  summary: Human-in-the-loop DashboardSpec draft review (Step 3) supporting onboarding and drift-triggered redrafting, followed
+    by mandatory Backend Re-Validation Gate.
   owner: nhan
   state: ACTIVE
   trust_zone: EMLP_CLIENT
   data_classification: METADATA_ONLY
   code_paths:
-  - frontend/wizard/Step1Input.tsx
   - frontend/wizard/Step3DraftReview.tsx
   security_invariants:
   - Validate drafts against DashboardSpec v1.1.0 (5 viz_types); never send client tenant_id.
@@ -1062,6 +1061,308 @@ nodes:
   - backend/superset_adapter/http_session.py
   security_invariants:
   - Reuse a single requests.Session() sending Authorization Bearer, X-CSRFToken, and Referer on every write call while WTF_CSRF_ENABLED=True.
+- id: mod_llm_client
+  type: module
+  title: Zero-PII LLM Client Adapter (openai_compatible & mock_deterministic)
+  summary: Switchable LLM adapter driven by LLM_PROVIDER using pinned requests (no third-party SDK) and deterministic offline
+    DashboardSpec v1.1.0 generator.
+  owner: nhan
+  state: ACTIVE
+  trust_zone: LLM_BOUNDARY_ZERO_PII
+  data_classification: METADATA_ONLY
+  code_paths:
+  - backend/decision_engine/llm_client.py
+  security_invariants:
+  - Enforce explicit HTTP timeouts, never log or embed LLM_API_KEY in exceptions, and emit SIMPLE metrics only.
+- id: mod_spec_generator
+  type: module
+  title: Zero-PII 5-Gate Pass-1 DashboardSpec Generator
+  summary: Runs Runtime Outbound PII Redactor + Contract 1 audit log then Pass-1 (LLM -> Gate 1 -> Gate 4 -> Superset query
+    SQL -> Gate 2 AST -> Gate 3 EXPLAIN -> <=2 retries -> Gate 5 fallback).
+  owner: nhan
+  state: ACTIVE
+  trust_zone: LLM_BOUNDARY_ZERO_PII
+  data_classification: METADATA_ONLY
+  code_paths:
+  - backend/decision_engine/spec_generator.py
+  security_invariants:
+  - Emit PII-free outbound audit log proving 0 raw rows, 0 min/max/mean, and 0 PII leaks before LLM invocation.
+  - Enforce exact Pass-1 ordering with Gate 2 SQLGlot AST strictly before Gate 3 EXPLAIN and max 2 PII-redacted retries.
+- id: mod_wizard_state_store
+  type: module
+  title: Server-Side Wizard State Store (SQLite & PostgreSQL)
+  summary: Stores verified DataProfiles, pending_approval drafts, ApprovedDashboardRecord with Contract 3 digests, and schema
+    drift/fallback history.
+  owner: nhan
+  state: ACTIVE
+  trust_zone: EMLP_BACKEND_VERIFIER
+  data_classification: METADATA_ONLY
+  code_paths:
+  - backend/api/state_store.py
+  security_invariants:
+  - Use strictly parameterized SQL for SQLite and PostgreSQL backends and never persist raw PII rows or credentials.
+- id: mod_wizard_draft_api
+  type: module
+  title: Wizard Draft API (/api/v1/wizard/draft) & E2E App Composition
+  summary: Exposes POST /api/v1/wizard/draft and create_e2e_app() wiring wizard_routes, wizard_draft_routes, embed_routes,
+    and webhook_routes via server-side state_store.
+  owner: nhan
+  state: ACTIVE
+  trust_zone: EMLP_BACKEND_VERIFIER
+  data_classification: METADATA_ONLY
+  code_paths:
+  - backend/api/wizard_draft_routes.py
+  security_invariants:
+  - Reject client-supplied tenant_id (HTTP 422) and bind profile_resolver and publish_resolver exclusively server-side.
+- id: mod_webhook_api
+  type: module
+  title: Schema Drift Webhook API (/api/v1/webhooks/schema-drift)
+  summary: 'Verifies X-EMLP-Signature HMAC-SHA256 (HTTP 401 on invalid) and runs Steps A-D refresh, Issue #24136 restore, Gate
+    5 fallback publish, and pending_approval redraft.'
+  owner: chau
+  state: ACTIVE
+  trust_zone: SUPERSET_BI_ZONE
+  data_classification: METADATA_ONLY
+  code_paths:
+  - backend/api/webhook_routes.py
+  security_invariants:
+  - Verify X-EMLP-Signature with hmac.compare_digest against EMLP_WEBHOOK_HMAC_SECRET and return HTTP 401 on failure.
+  - Publish Gate 5 3-chart fallback strictly using surviving non-PII Curated View columns on breaking schema drift.
+- id: mod_refresh_orchestrator
+  type: module
+  title: Dual-Mode Lifecycle Orchestrator (onboarding & incremental_auto_refresh)
+  summary: Orchestrates onboarding (2 Tech Dashboards + Business KPIs draft) and incremental_auto_refresh (refresh Tech layers,
+    0 LLM calls, reuse Approved Spec by hash, check drift).
+  owner: chau
+  state: ACTIVE
+  trust_zone: SUPERSET_BI_ZONE
+  data_classification: METADATA_ONLY
+  code_paths:
+  - backend/superset_adapter/refresh_orchestrator.py
+  security_invariants:
+  - Enforce llm_call_count == 0 during incremental_auto_refresh and never overwrite an active Business KPIs dashboard on non-breaking
+    refresh.
+- id: mod_frontend_config
+  type: module
+  title: Frontend Vite/TypeScript Config & Pinned Embedded SDK 0.4.0
+  summary: Exact-pinned frontend/package.json (@superset-ui/embedded-sdk 0.4.0), tsconfig.json, vite.config.ts, and .npmrc
+    keeping node_modules and dist cleanly ignored.
+  owner: shared
+  state: ACTIVE
+  trust_zone: EMLP_CLIENT
+  data_classification: PUBLIC
+  code_paths:
+  - frontend/package.json
+  - frontend/tsconfig.json
+  - frontend/vite.config.ts
+  - frontend/.npmrc
+  security_invariants:
+  - Pin exact dependency versions including @superset-ui/embedded-sdk 0.4.0 with zero floating ranges.
+- id: mod_wizard_step1_input_ui
+  type: module
+  title: Wizard Step 1 Curated View Selector UI
+  summary: React/TSX Step 1 view locked to the 4 allowlisted Curated Views displaying 5-key metadata, freshness SLA warning,
+    and TC02 422 errors.
+  owner: nhan
+  state: ACTIVE
+  trust_zone: EMLP_CLIENT
+  data_classification: METADATA_ONLY
+  code_paths:
+  - frontend/wizard/Step1Input.tsx
+  security_invariants:
+  - Restrict selection strictly to the 4 allowlisted no-PII Curated Views and never send client tenant_id.
+- id: mod_wizard_step3_editor_ui
+  type: module
+  title: Wizard Step 3 Chart Editor, 12-Col Grid & Approve Helper UI
+  summary: 12-column grid preview, 5-Gate summary, SIMPLE metric editor, UX pie>5 lock, and POST /api/v1/wizard/approve HTTP
+    422 display.
+  owner: nhan
+  state: ACTIVE
+  trust_zone: EMLP_CLIENT
+  data_classification: METADATA_ONLY
+  code_paths:
+  - frontend/wizard/Step3ChartEditor.tsx
+  security_invariants:
+  - Hide/lock pie UX when distinct_count > 5 without relying on UI for security; enforce Pass-2 backend approval and never
+    send tenant_id.
+- id: mod_wizard_types_ui
+  type: module
+  title: Wizard Steps 1-4 Shared TypeScript Contracts
+  summary: Shared TypeScript types for 4 allowlisted Curated Views, 5-key DataProfile, DashboardSpec, and API error payloads.
+  owner: nhan
+  state: ACTIVE
+  trust_zone: EMLP_CLIENT
+  data_classification: METADATA_ONLY
+  code_paths:
+  - frontend/wizard/wizardTypes.ts
+  security_invariants:
+  - Lock Curated View union strictly to the 4 no-PII views and omit client tenant_id.
+- id: mod_deterministic_planner
+  type: module
+  title: Deterministic Zero-PII DashboardSpec v1.1.0 Planner
+  summary: Builds deterministic Contract 2 v1.1.0 DashboardSpecs from clean DataProfiles for offline CI and mock_deterministic
+    mode.
+  owner: nhan
+  state: ACTIVE
+  trust_zone: LLM_BOUNDARY_ZERO_PII
+  data_classification: METADATA_ONLY
+  code_paths:
+  - backend/decision_engine/deterministic_planner.py
+  security_invariants:
+  - Emit only 5 safe viz_types and SIMPLE metrics without sqlExpression or Jinja.
+- id: mod_outbound_audit
+  type: module
+  title: Outbound Zero-PII Audit Log, Prompt & AST Preview Helper
+  summary: Enforces zero min/max/mean/raw rows before LLM prompts, builds Contract 2 prompts, SQLGlot AST previews, and 12-col
+    grid rows.
+  owner: nhan
+  state: ACTIVE
+  trust_zone: LLM_BOUNDARY_ZERO_PII
+  data_classification: METADATA_ONLY
+  code_paths:
+  - backend/decision_engine/outbound_audit.py
+  security_invariants:
+  - Emit PII-free outbound audit log confirming 0 raw rows, 0 forbidden stats keys, and 0 PII leaks; build preview SQL via
+    SQLGlot AST only.
+- id: mod_wizard_state_db
+  type: module
+  title: Wizard State Store DB Backend (SQLite/PostgreSQL) & Audit Events
+  summary: Low-level parameterized SQLite/PostgreSQL backend, ApprovedDashboardRecord model, DataProfile store, and drift
+    event history.
+  owner: nhan
+  state: ACTIVE
+  trust_zone: EMLP_BACKEND_VERIFIER
+  data_classification: METADATA_ONLY
+  code_paths:
+  - backend/api/state_db.py
+  security_invariants:
+  - Execute strictly parameterized SQL statements and never store raw PII rows or credentials.
+- id: mod_drift_columns
+  type: module
+  title: 'Webhook HMAC-SHA256, Column Normalization & Issue #24136 Restore'
+  summary: 'Constant-time HMAC-SHA256 verification, Superset column type mapping, Issue #24136 filterable/groupby restore,
+    and active-column drift diff.'
+  owner: chau
+  state: ACTIVE
+  trust_zone: SUPERSET_BI_ZONE
+  data_classification: METADATA_ONLY
+  code_paths:
+  - backend/superset_adapter/drift_columns.py
+  security_invariants:
+  - Verify HMAC-SHA256 signatures via hmac.compare_digest and exclude PII column tokens during normalization.
+- id: mod_drift_workflow
+  type: module
+  title: 'Schema Drift Steps A-D Workflow & Gate 5 Fallback Publisher'
+  summary: 'Executes pre-refresh snapshot, Superset refresh, Issue #24136 restore, non-breaking snapshot update, and breaking
+    drift Gate 5 3-chart fallback plus pending redraft.'
+  owner: chau
+  state: ACTIVE
+  trust_zone: SUPERSET_BI_ZONE
+  data_classification: METADATA_ONLY
+  code_paths:
+  - backend/api/drift_workflow.py
+  security_invariants:
+  - Publish Gate 5 safe 3-chart fallback strictly using surviving non-PII columns and persist breaking_drift_fallback audit
+    events.
+- id: mod_e2e_app_wiring
+  type: module
+  title: E2E FastAPI Composition & Superset SQL Resolver Wiring
+  summary: Builds Superset result_type=query SQL resolver and composes wizard, draft, embed, and webhook routers backed by
+    server-side state_store.
+  owner: nhan
+  state: ACTIVE
+  trust_zone: EMLP_BACKEND_VERIFIER
+  data_classification: METADATA_ONLY
+  code_paths:
+  - backend/api/e2e_wiring.py
+  security_invariants:
+  - Bind profile_resolver and publish_resolver exclusively server-side from state_store.
+- id: mod_wizard_app_shell
+  type: module
+  title: Wizard Steps 1-4 React/Vite Application Shell
+  summary: Entry HTML, main.tsx, and WizardApp.tsx connecting Wizard Steps 1-4 into a buildable TypeScript/Vite bundle.
+  owner: shared
+  state: ACTIVE
+  trust_zone: EMLP_CLIENT
+  data_classification: METADATA_ONLY
+  code_paths:
+  - frontend/index.html
+  - frontend/main.tsx
+  - frontend/wizard/WizardApp.tsx
+  security_invariants:
+  - Never transmit tenant_id or credentials from client code across Steps 1-4.
+- id: tc_phase4_llm_state_draft
+  type: test_case
+  title: 'Phase 4 Unit Tests: LLM Client, Spec Generator, State Store & E2E Draft API'
+  summary: Verifies LLM adapter switching, zero-PII outbound audit, Pass-1 5-gate order, retry<=2 + TC08 fallback, SQLite
+    persistence, and create_e2e_app().
+  owner: nhan
+  state: ACTIVE
+  trust_zone: LLM_BOUNDARY_ZERO_PII
+  data_classification: METADATA_ONLY
+  code_paths:
+  - tests/test_phase4_llm_state_draft.py
+  security_invariants:
+  - Verify 0 raw rows/min/max/mean/PII reach LLM and client tenant_id returns HTTP 422.
+  test_ids:
+  - TC03
+  - TC04
+  - TC05
+  - TC07
+  - TC08
+- id: tc_phase4_refresh_webhook
+  type: test_case
+  title: 'Phase 4 Unit Tests: Superset Refresh, Dual-Mode Lifecycle & HMAC Webhook'
+  summary: 'Verifies SupersetClient dataset get/refresh/update, HMAC 401/200, Issue #24136 restore, breaking vs non-breaking
+    drift, and 0-LLM incremental refresh.'
+  owner: chau
+  state: ACTIVE
+  trust_zone: SUPERSET_BI_ZONE
+  data_classification: METADATA_ONLY
+  code_paths:
+  - tests/test_phase4_refresh_webhook.py
+  security_invariants:
+  - Verify invalid HMAC returns 401 and incremental_auto_refresh enforces llm_call_count == 0.
+  test_ids:
+  - TC01
+  - TC08
+  - TC10
+- id: tc_phase4_frontend_build
+  type: test_case
+  title: 'Phase 4 Unit Tests: Frontend Pins, Gitignore & Wizard Steps 1-4 TSX'
+  summary: Verifies exact @superset-ui/embedded-sdk 0.4.0 pin, no src/ directory, gitignore coverage, and Wizard Steps 1-4
+    TSX security invariants.
+  owner: shared
+  state: ACTIVE
+  trust_zone: EMLP_CLIENT
+  data_classification: PUBLIC
+  code_paths:
+  - tests/test_phase4_frontend_build.py
+  security_invariants:
+  - Confirm exact frontend dependency pinning and zero client-supplied tenant_id across Steps 1-4.
+  test_ids:
+  - TC03
+  - TC04
+  - TC09
+- id: tc_live_phase4_e2e_tc01
+  type: test_case
+  title: 'Live Docker Tests: Phase 4 E2E Business KPIs, Real TC01 Drift & Incremental Refresh'
+  summary: Runs live PG 15+ & Superset 6.1.0 tests for full Wizard E2E + X-GuestToken, real TC01 ALTER VIEW drift webhook
+    fallback, and 0-LLM incremental auto-refresh.
+  owner: shared
+  state: ACTIVE
+  trust_zone: SUPERSET_BI_ZONE
+  data_classification: METADATA_ONLY
+  code_paths:
+  - tests/test_live_phase4_e2e_tc01.py
+  security_invariants:
+  - Gated behind @pytest.mark.docker_dev_live and always drops temporary view/dataset/tables in finally.
+  test_ids:
+  - TC01
+  - TC03
+  - TC08
+  - TC09
+  - TC10
 tree_edges:
 - from: root_e2e_output
   to: cluster_nhan_verifier_wizard
@@ -1266,6 +1567,69 @@ tree_edges:
   type: decomposes_into
 - from: cluster_chau_superset_embed
   to: mod_superset_http_session
+  type: decomposes_into
+- from: cluster_nhan_verifier_wizard
+  to: mod_llm_client
+  type: decomposes_into
+- from: cluster_nhan_verifier_wizard
+  to: mod_spec_generator
+  type: decomposes_into
+- from: cluster_nhan_verifier_wizard
+  to: mod_wizard_state_store
+  type: decomposes_into
+- from: cluster_nhan_verifier_wizard
+  to: mod_wizard_draft_api
+  type: decomposes_into
+- from: cluster_chau_superset_embed
+  to: mod_webhook_api
+  type: decomposes_into
+- from: cluster_chau_superset_embed
+  to: mod_refresh_orchestrator
+  type: decomposes_into
+- from: cluster_nhan_verifier_wizard
+  to: mod_frontend_config
+  type: decomposes_into
+- from: cluster_nhan_verifier_wizard
+  to: mod_wizard_step1_input_ui
+  type: decomposes_into
+- from: cluster_nhan_verifier_wizard
+  to: mod_wizard_step3_editor_ui
+  type: decomposes_into
+- from: cluster_nhan_verifier_wizard
+  to: mod_wizard_app_shell
+  type: decomposes_into
+- from: cluster_verification_tests
+  to: tc_phase4_llm_state_draft
+  type: decomposes_into
+- from: cluster_verification_tests
+  to: tc_phase4_refresh_webhook
+  type: decomposes_into
+- from: cluster_verification_tests
+  to: tc_phase4_frontend_build
+  type: decomposes_into
+- from: cluster_verification_tests
+  to: tc_live_phase4_e2e_tc01
+  type: decomposes_into
+- from: cluster_nhan_verifier_wizard
+  to: mod_wizard_types_ui
+  type: decomposes_into
+- from: cluster_nhan_verifier_wizard
+  to: mod_deterministic_planner
+  type: decomposes_into
+- from: cluster_nhan_verifier_wizard
+  to: mod_outbound_audit
+  type: decomposes_into
+- from: cluster_nhan_verifier_wizard
+  to: mod_wizard_state_db
+  type: decomposes_into
+- from: cluster_chau_superset_embed
+  to: mod_drift_columns
+  type: decomposes_into
+- from: cluster_chau_superset_embed
+  to: mod_drift_workflow
+  type: decomposes_into
+- from: cluster_nhan_verifier_wizard
+  to: mod_e2e_app_wiring
   type: decomposes_into
 dependency_edges:
 - from: mod_wizard_draft_review
@@ -1796,4 +2160,334 @@ dependency_edges:
   type: enforces
 - from: tc_phase2_superset_infra
   to: mod_superset_http_session
+  type: verifies
+- from: mod_deterministic_planner
+  to: mod_gate1_schema
+  type: depends_on
+- from: mod_deterministic_planner
+  to: mod_layout_mapper
+  type: depends_on
+- from: mod_llm_client
+  to: mod_deterministic_planner
+  type: depends_on
+- from: mod_outbound_audit
+  to: mod_gate1_schema
+  type: depends_on
+- from: mod_outbound_audit
+  to: mod_pii_redactor
+  type: depends_on
+- from: mod_spec_generator
+  to: mod_llm_client
+  type: depends_on
+- from: mod_spec_generator
+  to: mod_outbound_audit
+  type: depends_on
+- from: mod_spec_generator
+  to: mod_pii_redactor
+  type: depends_on
+- from: mod_spec_generator
+  to: mod_gate1_schema
+  type: depends_on
+- from: mod_spec_generator
+  to: mod_gate2_sqlglot_ast
+  type: depends_on
+- from: mod_spec_generator
+  to: mod_gate3_explain
+  type: depends_on
+- from: mod_spec_generator
+  to: mod_gate4_cardinality
+  type: depends_on
+- from: mod_spec_generator
+  to: mod_gate5_fallback
+  type: depends_on
+- from: mod_spec_generator
+  to: mod_layout_mapper
+  type: depends_on
+- from: mod_wizard_state_store
+  to: mod_wizard_state_db
+  type: depends_on
+- from: mod_drift_columns
+  to: mod_superset_position_grid
+  type: depends_on
+- from: mod_webhook_drift
+  to: mod_drift_columns
+  type: depends_on
+- from: mod_drift_workflow
+  to: mod_wizard_state_store
+  type: depends_on
+- from: mod_drift_workflow
+  to: mod_gate1_schema
+  type: depends_on
+- from: mod_drift_workflow
+  to: mod_gate5_fallback
+  type: depends_on
+- from: mod_drift_workflow
+  to: mod_superset_api_client
+  type: depends_on
+- from: mod_drift_workflow
+  to: mod_drift_columns
+  type: depends_on
+- from: mod_drift_workflow
+  to: mod_superset_publisher
+  type: depends_on
+- from: mod_webhook_api
+  to: mod_drift_workflow
+  type: depends_on
+- from: mod_webhook_api
+  to: mod_wizard_state_store
+  type: depends_on
+- from: mod_webhook_api
+  to: mod_gate1_schema
+  type: depends_on
+- from: mod_webhook_api
+  to: mod_superset_api_client
+  type: depends_on
+- from: mod_webhook_api
+  to: mod_drift_columns
+  type: depends_on
+- from: mod_refresh_orchestrator
+  to: mod_drift_workflow
+  type: depends_on
+- from: mod_refresh_orchestrator
+  to: mod_wizard_state_store
+  type: depends_on
+- from: mod_refresh_orchestrator
+  to: mod_gate1_schema
+  type: depends_on
+- from: mod_refresh_orchestrator
+  to: mod_llm_client
+  type: depends_on
+- from: mod_refresh_orchestrator
+  to: mod_spec_generator
+  type: depends_on
+- from: mod_refresh_orchestrator
+  to: mod_superset_api_client
+  type: depends_on
+- from: mod_refresh_orchestrator
+  to: mod_superset_position_grid
+  type: depends_on
+- from: mod_refresh_orchestrator
+  to: mod_superset_templates_feature_store
+  type: depends_on
+- from: mod_refresh_orchestrator
+  to: mod_superset_templates_model_prod
+  type: depends_on
+- from: mod_refresh_orchestrator
+  to: mod_verify_input
+  type: depends_on
+- from: mod_e2e_app_wiring
+  to: mod_wizard_api
+  type: depends_on
+- from: mod_e2e_app_wiring
+  to: mod_wizard_state_store
+  type: depends_on
+- from: mod_e2e_app_wiring
+  to: mod_embed_api
+  type: depends_on
+- from: mod_e2e_app_wiring
+  to: mod_webhook_api
+  type: depends_on
+- from: mod_e2e_app_wiring
+  to: mod_gate1_schema
+  type: depends_on
+- from: mod_e2e_app_wiring
+  to: mod_superset_chart_builder
+  type: depends_on
+- from: mod_e2e_app_wiring
+  to: mod_superset_api_client
+  type: depends_on
+- from: mod_e2e_app_wiring
+  to: mod_superset_publisher
+  type: depends_on
+- from: mod_e2e_app_wiring
+  to: mod_verify_input
+  type: depends_on
+- from: mod_wizard_draft_api
+  to: mod_e2e_app_wiring
+  type: depends_on
+- from: mod_wizard_draft_api
+  to: mod_wizard_state_store
+  type: depends_on
+- from: mod_wizard_draft_api
+  to: mod_gate1_schema
+  type: depends_on
+- from: mod_wizard_draft_api
+  to: mod_llm_client
+  type: depends_on
+- from: mod_wizard_draft_api
+  to: mod_spec_generator
+  type: depends_on
+- from: mod_wizard_draft_api
+  to: mod_superset_api_client
+  type: depends_on
+- from: mod_wizard_draft_api
+  to: mod_pii_redactor
+  type: depends_on
+- from: mod_wizard_draft_review
+  to: mod_wizard_step3_editor_ui
+  type: depends_on
+- from: mod_wizard_draft_review
+  to: mod_wizard_types_ui
+  type: depends_on
+- from: mod_wizard_step3_editor_ui
+  to: mod_wizard_types_ui
+  type: depends_on
+- from: mod_wizard_step1_input_ui
+  to: mod_wizard_types_ui
+  type: depends_on
+- from: mod_wizard_app_shell
+  to: mod_wizard_step1_input_ui
+  type: depends_on
+- from: mod_wizard_app_shell
+  to: mod_output_intent
+  type: depends_on
+- from: mod_wizard_app_shell
+  to: mod_wizard_draft_review
+  type: depends_on
+- from: mod_wizard_app_shell
+  to: mod_wizard_types_ui
+  type: depends_on
+- from: mod_wizard_app_shell
+  to: mod_wizard_step4_embed_ui
+  type: depends_on
+- from: gate_zero_pii
+  to: mod_deterministic_planner
+  type: enforces
+- from: gate_zero_pii
+  to: mod_llm_client
+  type: enforces
+- from: gate_zero_pii
+  to: mod_outbound_audit
+  type: enforces
+- from: gate_zero_pii
+  to: mod_spec_generator
+  type: enforces
+- from: gate_sqlglot_ast
+  to: mod_spec_generator
+  type: enforces
+- from: gate_readonly_db
+  to: mod_spec_generator
+  type: enforces
+- from: gate_zero_pii
+  to: mod_wizard_state_db
+  type: enforces
+- from: gate_zero_pii
+  to: mod_wizard_state_store
+  type: enforces
+- from: gate_zero_pii
+  to: mod_wizard_draft_api
+  type: enforces
+- from: gate_zero_pii
+  to: mod_e2e_app_wiring
+  type: enforces
+- from: gate_rls_csp_embed
+  to: mod_drift_columns
+  type: enforces
+- from: gate_rls_csp_embed
+  to: mod_drift_workflow
+  type: enforces
+- from: gate_rls_csp_embed
+  to: mod_webhook_api
+  type: enforces
+- from: gate_rls_csp_embed
+  to: mod_refresh_orchestrator
+  type: enforces
+- from: gate_readonly_db
+  to: mod_refresh_orchestrator
+  type: enforces
+- from: tc_phase4_llm_state_draft
+  to: mod_deterministic_planner
+  type: verifies
+- from: tc_phase4_llm_state_draft
+  to: mod_llm_client
+  type: verifies
+- from: tc_phase4_llm_state_draft
+  to: mod_outbound_audit
+  type: verifies
+- from: tc_phase4_llm_state_draft
+  to: mod_spec_generator
+  type: verifies
+- from: tc_phase4_llm_state_draft
+  to: mod_wizard_state_db
+  type: verifies
+- from: tc_phase4_llm_state_draft
+  to: mod_wizard_state_store
+  type: verifies
+- from: tc_phase4_llm_state_draft
+  to: mod_e2e_app_wiring
+  type: verifies
+- from: tc_phase4_llm_state_draft
+  to: mod_wizard_draft_api
+  type: verifies
+- from: tc_phase4_refresh_webhook
+  to: mod_superset_api_client
+  type: verifies
+- from: tc_phase4_refresh_webhook
+  to: mod_drift_columns
+  type: verifies
+- from: tc_phase4_refresh_webhook
+  to: mod_drift_workflow
+  type: verifies
+- from: tc_phase4_refresh_webhook
+  to: mod_webhook_drift
+  type: verifies
+- from: tc_phase4_refresh_webhook
+  to: mod_webhook_api
+  type: verifies
+- from: tc_phase4_refresh_webhook
+  to: mod_refresh_orchestrator
+  type: verifies
+- from: tc_phase4_frontend_build
+  to: mod_frontend_config
+  type: verifies
+- from: tc_phase4_frontend_build
+  to: mod_wizard_step1_input_ui
+  type: verifies
+- from: tc_phase4_frontend_build
+  to: mod_wizard_types_ui
+  type: verifies
+- from: tc_phase4_frontend_build
+  to: mod_wizard_step3_editor_ui
+  type: verifies
+- from: tc_phase4_frontend_build
+  to: mod_wizard_draft_review
+  type: verifies
+- from: tc_phase4_frontend_build
+  to: mod_wizard_app_shell
+  type: verifies
+- from: tc_phase4_frontend_build
+  to: mod_output_intent
+  type: verifies
+- from: tc_phase4_frontend_build
+  to: mod_wizard_step4_embed_ui
+  type: verifies
+- from: tc_cluster_verifier_pii
+  to: mod_wizard_step1_input_ui
+  type: verifies
+- from: tc_live_phase4_e2e_tc01
+  to: mod_spec_generator
+  type: verifies
+- from: tc_live_phase4_e2e_tc01
+  to: mod_wizard_state_store
+  type: verifies
+- from: tc_live_phase4_e2e_tc01
+  to: mod_wizard_draft_api
+  type: verifies
+- from: tc_live_phase4_e2e_tc01
+  to: mod_e2e_app_wiring
+  type: verifies
+- from: tc_live_phase4_e2e_tc01
+  to: mod_drift_workflow
+  type: verifies
+- from: tc_live_phase4_e2e_tc01
+  to: mod_webhook_drift
+  type: verifies
+- from: tc_live_phase4_e2e_tc01
+  to: mod_webhook_api
+  type: verifies
+- from: tc_live_phase4_e2e_tc01
+  to: mod_refresh_orchestrator
+  type: verifies
+- from: tc_live_phase4_e2e_tc01
+  to: mod_superset_api_client
   type: verifies
